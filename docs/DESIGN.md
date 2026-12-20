@@ -168,7 +168,7 @@ Capacitor 9.2로 묶었다. 디버그 APK는 23.7MB다(rhwp WASM 29MB가 압축�
 
 ## 정식 버전 (2026-12-20)
 
-- **앱 아이콘:** `res/drawable/ic_launcher_foreground.xml` 벡터 하나다. 남색(#1E3A8A) 바탕에 흰 문서 한 장이 있고, 줄 다섯 개가 형식 색(PDF 빨강, 한글 하늘, 워드 파랑, 엑셀 초록, PPT 주황)이다. 기기 모양 틀에 잘리지 않게 108dp 캔버스의 가운데 66dp 안에만 그렸다. 안드로이드 13+ 테마 아이콘용 한 색 버전(`ic_launcher_monochrome.xml`)도 있다. minSdk가 26이라 적응형 아이콘만 있으면 되므로 PNG 아이콘은 지웠다.
+- **앱 아이콘:** `res/drawable/ic_launcher_foreground.xml` 벡터 하나다. 남색(#1E3A8A) 바탕에 흰 문서 한 장이 있고, 문서에 성씨 "고"를 크게 썼다(ㄱ과 ㅗ를 사각형 획으로 그렸다. 벡터 아이콘에는 글꼴을 쓸 수 없다). 아래 띠는 형식 색(PDF 빨강, 한글 하늘, 워드 파랑, 엑셀 초록, PPT 주황)이다. 기기 모양 틀에 잘리지 않게 108dp 캔버스의 가운데 66dp 안에만 그렸다. 안드로이드 13+ 테마 아이콘용 한 색 버전(`ic_launcher_monochrome.xml`)도 있다. minSdk가 26이라 적응형 아이콘만 있으면 되므로 PNG 아이콘은 지웠다.
 - **시작 화면:** Capacitor 기본 로고 PNG를 지우고, 연회색(#F5F5F5) 바탕 가운데에 앱 아이콘이 뜨는 시스템 시작 화면을 쓴다(`styles.xml`).
 - **서명:** 업로드 키는 프로젝트 밖(`D:\Android\keys`)에 둔다. `android/local.properties`의 `releaseKeystoreProperties`가 비밀번호가 든 `keystore.properties`를 가리키고, `app/build.gradle`은 그 파일이 있을 때만 릴리스에 서명한다. 비밀번호는 저장소, 빌드 설정, 이 문서 어디에도 없다. 키를 잃으면 설치한 앱을 지우지 않고는 업데이트할 수 없으니 따로 백업해 둔다.
 - **빌드:** `gradlew assembleRelease bundleRelease`. 릴리스 APK 18.5MB(폰에 직접 설치), AAB 19MB(Play 스토어). 서명은 APK Signature Scheme v2이고 인증서는 `CN=Doc Viewer`다.
