@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#1E3A8A</color>
+    <!-- 시작 화면 바탕. 앱 첫 화면 바탕(Tailwind neutral-100)과 맞춘다 -->
+    <color name="splash_background">#F5F5F5</color>
+</resources>

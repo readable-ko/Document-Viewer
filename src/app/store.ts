@@ -1,0 +1,76 @@
+import { create } from 'zustand';
+import { contentId, indexedDbRecentStore, type RecentMeta } from './recents';
+import { detectFormat, type DocFormat } from '@/formats/detect';
+
+export type OpenDoc = { id: string; name: string; format: DocFormat | null; bytes: Uint8Array };
+
+// 문서가 어디서 왔는지. 개발용 샘플은 거래처 문서라 브라우저에 사본을 남기지 않는다.
+export type DocSource = 'picker' | 'recent' | 'sample' | 'intent';
+
+type DocState = {
+  doc: OpenDoc | null;
+  recents: RecentMeta[];
+  notice: string | null; // 첫 화면에 보여 줄 오류 안내
+  setNotice: (notice: string | null) => void;
+  // 파일 선택, 최근 문서, 샘플, 다른 앱에서 열기가 모두 이 한 곳으로 들어온다
+  openDocument: (input: { name: string; bytes: Uint8Array; source: DocSource }) => Promise<void>;
+  openRecent: (id: string) => Promise<void>;
+  closeDocument: () => void;
+  loadRecents: () => Promise<void>;
+  removeRecent: (id: string) => Promise<void>;
+};
+
+const recentStore = indexedDbRecentStore();
+const VIEWER_STATE = { screen: 'viewer' };
+
+export const useDocStore = create<DocState>()((setState, getState) => ({
+  doc: null,
+  recents: [],
+  notice: null,
+  setNotice: (notice) => setState({ notice }),
+
+  async openDocument({ name, bytes, source }) {
+    const id = await contentId(bytes);
+    const format = detectFormat(bytes);
+    setState({ doc: { id, name, format, bytes }, notice: null });
+    // 뒤로 가기(안드로이드 뒤로 버튼 포함)로 첫 화면에 돌아오게 한다
+    if (history.state?.screen !== 'viewer') history.pushState(VIEWER_STATE, '');
+    if (source === 'sample') return;
+    try {
+      await recentStore.put({ id, name, format, size: bytes.byteLength, openedAt: Date.now() }, bytes);
+      await getState().loadRecents();
+    } catch (e) {
+      // 저장 공간이 모자라도 문서는 보여 준다
+      console.warn('최근 문서 저장 실패', e);
+    }
+  },
+
+  async openRecent(id) {
+    const meta = getState().recents.find((m) => m.id === id);
+    const bytes = await recentStore.bytes(id);
+    if (!meta || !bytes) {
+      await getState().removeRecent(id);
+      throw new Error('저장해 둔 사본이 없어요');
+    }
+    await getState().openDocument({ name: meta.name, bytes, source: 'recent' });
+  },
+
+  closeDocument() {
+    if (history.state?.screen === 'viewer') history.back();
+    else setState({ doc: null });
+  },
+
+  async loadRecents() {
+    setState({ recents: await recentStore.list() });
+  },
+
+  async removeRecent(id) {
+    await recentStore.remove(id);
+    await getState().loadRecents();
+  },
+}));
+
+// 뒤로 가기로 뷰어 기록을 벗어나면 문서를 닫는다
+window.addEventListener('popstate', (e) => {
+  if ((e.state as typeof VIEWER_STATE | null)?.screen !== 'viewer') useDocStore.setState({ doc: null });
+});

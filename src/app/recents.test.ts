@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { upsertRecent, type RecentMeta } from './recents.ts';
+
+const meta = (id: string, size = 10, openedAt = 0): RecentMeta => ({ id, name: `${id}.pdf`, format: 'pdf', size, openedAt });
+
+test('방금 연 문서가 맨 앞에 온다', () => {
+  const { keep } = upsertRecent([meta('a'), meta('b')], meta('c'));
+  assert.deepEqual(keep.map((m) => m.id), ['c', 'a', 'b']);
+});
+
+test('같은 파일을 다시 열면 두 줄이 되지 않고 맨 앞으로 올라온다', () => {
+  const { keep, drop } = upsertRecent([meta('a'), meta('b')], meta('b', 10, 99));
+  assert.deepEqual(keep.map((m) => m.id), ['b', 'a']);
+  assert.equal(keep[0].openedAt, 99);
+  assert.deepEqual(drop, []);
+});
+
+test('개수 한도를 넘으면 가장 오래된 문서부터 지운다', () => {
+  const { keep, drop } = upsertRecent([meta('a'), meta('b')], meta('c'), { count: 2, totalBytes: 1000 });
+  assert.deepEqual(keep.map((m) => m.id), ['c', 'a']);
+  assert.deepEqual(drop.map((m) => m.id), ['b']);
+});
+
+test('전체 크기 한도를 넘으면 오래된 문서를 지우되 방금 연 큰 문서는 남긴다', () => {
+  const { keep, drop } = upsertRecent([meta('a', 40), meta('b', 40)], meta('big', 500), { count: 10, totalBytes: 100 });
+  assert.deepEqual(keep.map((m) => m.id), ['big']);
+  assert.deepEqual(drop.map((m) => m.id), ['a', 'b']);
+});

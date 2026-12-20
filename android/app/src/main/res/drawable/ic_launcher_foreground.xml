@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 아이콘 앞면: 흰 문서 한 장. 줄 색은 앱 안 형식 표시와 같다(PDF 빨강, 한글 하늘, 워드 파랑, 엑셀 초록, PPT 주황).
+     적응형 아이콘 108dp 캔버스에서 기기 모양 틀에 잘리지 않도록 가운데 66dp 안에만 그린다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M35,26 H63 L75,38 V80 Q75,82 73,82 H35 Q33,82 33,80 V28 Q33,26 35,26 Z" />
+    <path android:fillColor="#B9CCF0" android:pathData="M63,26 L75,38 H65 Q63,38 63,36 Z" />
+    <path android:fillColor="#DC2626" android:pathData="M41,33 H54 A2,2 0 0 1 54,37 H41 A2,2 0 0 1 41,33 Z" />
+    <path android:fillColor="#0EA5E9" android:pathData="M41,45 H67 A2,2 0 0 1 67,49 H41 A2,2 0 0 1 41,45 Z" />
+    <path android:fillColor="#2563EB" android:pathData="M41,53 H61 A2,2 0 0 1 61,57 H41 A2,2 0 0 1 41,53 Z" />
+    <path android:fillColor="#16A34A" android:pathData="M41,61 H67 A2,2 0 0 1 67,65 H41 A2,2 0 0 1 41,61 Z" />
+    <path android:fillColor="#EA580C" android:pathData="M41,69 H57 A2,2 0 0 1 57,73 H41 A2,2 0 0 1 41,69 Z" />
+</vector>

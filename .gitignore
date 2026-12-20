@@ -1,0 +1,8 @@
+node_modules
+dist
+*.tsbuildinfo
+# 로컬 샘플 문서 경로. 거래처 문서는 저장소에 올리지 않는다
+samples.local.json
+public/vendor
+# 이 PC의 Claude Code 권한 설정
+.claude/settings.local.json
