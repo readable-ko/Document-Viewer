@@ -1,12 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 테마 아이콘(안드로이드 13+)용 한 색 버전. 문서 모양에서 "고", 색 띠, 접힌 모서리를 구멍으로 뚫는다. -->
+<!-- 테마 아이콘(안드로이드 13+)용 한 색 버전. 앞면과 같은 ㄱ, 점, ㅡ 세 줄을 한 색으로 그린다. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M35,26 H63 L75,38 V80 Q75,82 73,82 H35 Q33,82 33,80 V28 Q33,26 35,26 Z M63,26 L75,38 H65 Q63,38 63,36 Z M42,40 H65 V55 H57.5 V47.5 H42 Z M49.25,57 H56.75 V64 H66 V71.5 H40 V64 H49.25 Z M41,74 H67 V77.5 H41 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M31.7,36.8 H76.3 A1.7,1.7 0 0 1 78,38.5 V56.7 A1.7,1.7 0 0 1 76.3,58.4 H70.1 A1.7,1.7 0 0 1 68.4,56.7 V46.4 H31.7 A1.7,1.7 0 0 1 30,44.7 V38.5 A1.7,1.7 0 0 1 31.7,36.8 Z M31.7,52.4 H37.9 A1.7,1.7 0 0 1 39.6,54.1 V60.3 A1.7,1.7 0 0 1 37.9,62 H31.7 A1.7,1.7 0 0 1 30,60.3 V54.1 A1.7,1.7 0 0 1 31.7,52.4 Z M31.7,63.4 H76.3 A1.7,1.7 0 0 1 78,65.1 V71.3 A1.7,1.7 0 0 1 76.3,73 H31.7 A1.7,1.7 0 0 1 30,71.3 V65.1 A1.7,1.7 0 0 1 31.7,63.4 Z" />
 </vector>
