@@ -1,0 +1,49 @@
+import { readyHwp } from '@/engines/hwp';
+import { applyHwpEdits, hitParagraph, type HwpEdit } from '@/engines/hwp-edit';
+import { applyCellEdits, readCellForEdit, type CellAddress, type CellForEdit } from '@/engines/sheet/edit';
+import type { DocFormat } from '@/formats/detect';
+import { createEditStore, type EditCore } from './edit-store';
+import { useDocStore } from './store';
+
+// 형식마다 고치기 상태 하나. 다른 점은 엔진 연결(EditSpec)뿐이다.
+
+export type CellTarget = { at: CellAddress; cell: CellForEdit };
+
+export const useSheetEditStore = createEditStore({
+  extension: 'xlsx',
+  mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  read: async (bytes, at: CellAddress): Promise<CellTarget> => ({ at, cell: await readCellForEdit(bytes, at) }),
+  apply: applyCellEdits,
+});
+
+// 누른 자리. 쪽 번호와 그 쪽 안 좌표(rhwp 쪽 px)
+export type HwpPlace = { page: number; x: number; y: number };
+
+export const useHwpEditStore = createEditStore({
+  extension: 'hwp',
+  mime: 'application/x-hwp',
+  read: async (bytes, place: HwpPlace) => {
+    await readyHwp();
+    return hitParagraph(bytes, place.page, place.x, place.y);
+  },
+  apply: async (original, edits: HwpEdit[]) => {
+    await readyHwp();
+    return applyHwpEdits(original, edits);
+  },
+});
+
+// 고치기가 없는 형식. 뒤로 가면 바로 닫는다
+const closeDocument = () => useDocStore.getState().closeDocument();
+const IDLE: EditCore = {
+  session: null, edits: [], result: null, savedEdits: [], mode: { kind: 'off' }, notice: null,
+  begin: () => {}, end: () => {}, toggle: () => {}, undo: async () => {}, saveAndShare: async () => {},
+  requestLeave: closeDocument, stay: () => {}, leave: closeDocument,
+};
+
+// 뷰어(훅으로 부름)와 뒤로 버튼(getState)이 같이 쓰는 모양
+export type EditCoreStore = { (): EditCore; getState: () => EditCore };
+const idleStore: EditCoreStore = Object.assign(() => IDLE, { getState: () => IDLE });
+
+const STORES: Partial<Record<DocFormat, EditCoreStore>> = { xlsx: useSheetEditStore, hwp: useHwpEditStore };
+
+export const editStoreFor = (format: DocFormat | null): EditCoreStore => (format && STORES[format]) || idleStore;

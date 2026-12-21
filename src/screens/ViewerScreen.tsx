@@ -1,41 +1,42 @@
 import { Check, ChevronLeft, Pencil } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
-import { currentBytes, useSheetEditStore } from '@/app/sheet-edit';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { currentBytes, type EditMode } from '@/app/edit-store';
+import { editStoreFor } from '@/app/edit-stores';
 import type { OpenDoc } from '@/app/store';
 import { Button } from '@/components/ui/button';
 import { renderersFor } from '@/engines/registry';
 import type { Renderer } from '@/engines/types';
+import type { DocFormat } from '@/formats/detect';
 import { DocumentView, type ViewStatus } from '@/viewer/DocumentView';
-import { CellDialog, EditBar, LeaveDialog, PickBanner, WorkingOverlay, markCss } from './SheetEditUi';
+import { EditBar, LeaveDialog, PickBanner, WorkingOverlay, type EditorUi } from './EditUi';
+import { hwpEditorUi } from './HwpEditUi';
+import { sheetEditorUi } from './SheetEditUi';
+
+// 고칠 수 있는 형식의 화면 조각. 상태 스토어 표(editStoreFor)와 같은 형식만 둔다
+const EDITOR_UI: Partial<Record<DocFormat, EditorUi>> = { xlsx: sheetEditorUi, hwp: hwpEditorUi };
+
+const OFF: EditMode<unknown> = { kind: 'off' };
 
 export function ViewerScreen({ doc }: { doc: OpenDoc }) {
   const candidates = doc.format ? renderersFor(doc.format) : [];
   const [renderer, setRenderer] = useState<Renderer | undefined>(candidates[0]);
   const [status, setStatus] = useState<ViewStatus | null>(null);
   const onStatus = useCallback((s: ViewStatus) => setStatus(s), []);
+  const contentRef = useRef<HTMLDivElement>(null);
 
-  const edit = useSheetEditStore();
-  useEffect(() => edit.begin(doc), [doc, edit.begin]);
+  // 뷰어는 문서마다 새로 만들어지므로(App 의 key) 형식, 스토어, 화면 조각이 한 뷰어 안에서 바뀌지 않는다
+  const ui = doc.format ? EDITOR_UI[doc.format] : undefined;
+  const edit = editStoreFor(doc.format)();
+  useEffect(() => {
+    edit.begin(doc);
+    return edit.end;
+  }, [doc, edit.begin, edit.end]);
   const active = edit.session?.docId === doc.id;
   const bytes = (active && currentBytes(edit)) || doc.bytes;
-  // 칸 고치기는 서식까지 그리는 ExcelJS 렌더러로 본 xlsx 만 한다
-  const editable = doc.format === 'xlsx' && renderer?.id === 'exceljs' && status?.kind !== 'error';
-  const mode = active ? edit.mode : { kind: 'off' as const };
-  const picking = mode.kind === 'pick' || mode.kind === 'cell';
+  const editable = !!ui && ui.canEdit(renderer?.id) && status?.kind !== 'error';
+  const mode = active ? edit.mode : OFF;
+  const picking = mode.kind === 'pick' || mode.kind === 'target';
   const showBar = editable && active && (mode.kind !== 'off' || edit.edits.length > 0);
-  const marks = useMemo(
-    () => (active ? markCss(edit.result, edit.mode.kind === 'cell' ? edit.mode.at : null) : ''),
-    [active, edit.result, edit.mode],
-  );
-
-  // 편집 모드에서 누른 칸을 찾는다. 병합 칸은 대표 칸 주소가 붙어 있다
-  const onPick = (e: MouseEvent) => {
-    if (mode.kind !== 'pick' || !(e.target instanceof Element)) return;
-    const td = e.target.closest('td[data-cell]');
-    const sheet = td?.closest('[data-sheet]')?.getAttribute('data-sheet');
-    const cell = td?.getAttribute('data-cell');
-    if (sheet != null && cell) void edit.openCell({ sheet, cell });
-  };
 
   return (
     <div className="relative flex h-dvh flex-col bg-neutral-300">
@@ -58,15 +59,19 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
           </Button>
         )}
       </header>
-      {editable && picking && <PickBanner />}
+      {editable && picking && <PickBanner label={ui.pickLabel} />}
 
       {import.meta.env.DEV && (
         <DevBar candidates={candidates} renderer={renderer} onPick={setRenderer} status={status} />
       )}
 
-      <style>{marks}</style>
+      {editable && <ui.Marks status={status} content={contentRef} />}
       {renderer ? (
-        <div className="flex min-h-0 flex-1 flex-col" onClick={onPick}>
+        <div
+          ref={contentRef}
+          className="flex min-h-0 flex-1 flex-col"
+          onClick={editable && mode.kind === 'pick' ? ui.pick : undefined}
+        >
           <DocumentView
             key={`${doc.id}:${renderer.id}`}
             bytes={bytes}
@@ -83,10 +88,10 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
           </div>
         </div>
       )}
-      {showBar && <EditBar />}
+      {showBar && <EditBar core={edit} summary={<ui.Summary />} />}
       <WorkingOverlay mode={mode} />
-      <CellDialog />
-      <LeaveDialog />
+      {ui && <ui.Dialog />}
+      <LeaveDialog core={edit} />
     </div>
   );
 }

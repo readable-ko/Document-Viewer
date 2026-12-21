@@ -1,6 +1,6 @@
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { useSheetEditStore } from './sheet-edit';
+import { editStoreFor } from './edit-stores';
 import { useDocStore } from './store';
 
 // 안드로이드 뒤로 버튼(뒤로 제스처 포함). WebView 기록에 맡기지 않는다.
@@ -10,7 +10,8 @@ import { useDocStore } from './store';
 export async function listenForBackButton(): Promise<() => void> {
   if (!Capacitor.isNativePlatform()) return () => {};
   const handle = await NativeApp.addListener('backButton', () => {
-    if (useDocStore.getState().doc) useSheetEditStore.getState().requestLeave();
+    const { doc } = useDocStore.getState();
+    if (doc) editStoreFor(doc.format).getState().requestLeave();
     else void NativeApp.minimizeApp();
   });
   return () => void handle.remove();

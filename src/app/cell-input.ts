@@ -24,9 +24,3 @@ export function inputText(input: CellInput): string {
   if (input.kind === 'empty') return '';
   return String(input.value);
 }
-
-// 고친 사본 이름. "견적서.xlsx" -> "견적서_수정.xlsx"
-export function copyName(name: string): string {
-  const base = name.replace(/\.xlsx$/i, '');
-  return `${base.endsWith('_수정') ? base : `${base}_수정`}.xlsx`;
-}
