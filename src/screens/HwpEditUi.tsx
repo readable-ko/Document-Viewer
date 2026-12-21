@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type MouseEvent, type RefObject } from 'react';
 import { useHwpEditStore } from '@/app/edit-stores';
+import { typedText } from '@/app/para-input';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { HwpHit, HwpMark } from '@/engines/hwp-edit';
@@ -125,14 +126,19 @@ function ParaForm({ hit, onCancel }: { hit: HwpHit; onCancel: () => void }) {
     );
   }
 
-  const submit = (e?: FormEvent) => {
-    e?.preventDefault();
-    if (text === original) onCancel();
-    else void apply({ at: hit.at, text });
+  const finish = (value: string) => {
+    if (value === original) onCancel();
+    else void apply({ at: hit.at, text: value });
   };
 
   return (
-    <form onSubmit={submit} className="grid gap-4">
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        finish(text);
+      }}
+      className="grid gap-4"
+    >
       {title}
       <DialogDescription className="text-lg text-neutral-600">글자를 고치고 바꾸기를 누르세요</DialogDescription>
       <textarea
@@ -141,12 +147,17 @@ function ParaForm({ hit, onCancel }: { hit: HwpHit; onCancel: () => void }) {
         enterKeyHint="done"
         rows={1}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          // 조합 중에 누른 Enter 는 줄바꿈으로 들어온다. 그 줄바꿈은 지우고 바꾸기로 본다
+          const typed = typedText(text, e.target.value);
+          setText(typed.text);
+          if (typed.submit) finish(typed.text);
+        }}
         onKeyDown={(e) => {
-          // 한글 조합 중의 Enter 는 글자를 확정하는 키라서 바꾸기로 보지 않는다
+          // 한글 조합 중의 Enter 는 글자를 확정하는 키라서 여기서는 바꾸기로 보지 않는다
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            submit();
+            finish(text);
           }
         }}
         className="field-sizing-content max-h-[40dvh] min-h-16 w-full resize-none rounded-xl border-2 border-neutral-400 px-4 py-3 text-2xl leading-snug outline-none focus:border-blue-600"
