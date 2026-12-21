@@ -1,7 +1,7 @@
 // .xls(Excel 97-2003, BIFF8)의 셀 서식만 읽는 최소 파서.
 // SheetJS 무료판은 .xls의 테두리, 칠, 글꼴을 주지 않으므로 Workbook 스트림의 레코드를 직접 읽는다.
 // 값과 표시 문자열은 SheetJS가 맡고, 여기서는 셀마다 CSS만 만든다.
-import * as XLSX from 'xlsx';
+import { readCfbStream } from '../cfb.ts';
 
 export type CssStyle = Record<string, string>;
 
@@ -17,14 +17,6 @@ export type XlsStyles = {
   xfCss: CssStyle[];
   sheets: Map<string, XlsSheetStyles>; // 시트 이름 -> 서식
 };
-
-// SheetJS에 들어 있는 CFB(OLE 컨테이너) 읽기. 타입 선언이 없어 필요한 모양만 적는다.
-type CfbEntry = { name: string; content: Uint8Array };
-type CfbApi = {
-  read: (data: Uint8Array, opts: { type: 'array' }) => unknown;
-  find: (cfb: unknown, path: string) => CfbEntry | null;
-};
-const CFB = XLSX.CFB as CfbApi;
 
 const REC = {
   BOF: 0x0809, EOF: 0x000a, FONT: 0x0031, XF: 0x00e0, PALETTE: 0x0092, BOUNDSHEET: 0x0085,
@@ -141,11 +133,8 @@ function newSheet(): XlsSheetStyles {
 }
 
 export function readXlsStyles(bytes: Uint8Array): XlsStyles | null {
-  const cfb = CFB.read(bytes, { type: 'array' });
-  const entry = CFB.find(cfb, 'Workbook') ?? CFB.find(cfb, 'Book');
-  if (!entry) return null;
-  // 환경에 따라 CFB가 일반 배열을 돌려줄 수 있어 Uint8Array로 맞춘다
-  const s = entry.content instanceof Uint8Array ? entry.content : Uint8Array.from(entry.content);
+  const s = readCfbStream(bytes, 'Workbook', 'Book');
+  if (!s) return null;
   const v = new DataView(s.buffer, s.byteOffset, s.byteLength);
 
   const fonts: Font[] = [];

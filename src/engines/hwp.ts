@@ -22,13 +22,18 @@ function ensureInit() {
   return ready;
 }
 
+// 그리기와 고치기(hwp-edit.ts)가 같이 쓴다. 글꼴이 다 받아진 뒤라야 쪽 나눔이 화면과 같다
+export async function readyHwp(): Promise<void> {
+  await ensureInit();
+  await document.fonts.ready;
+}
+
 export const hwpRenderer: Renderer = {
   id: 'rhwp',
   label: 'rhwp (SVG)',
   formats: ['hwp', 'hwpx'],
   async render(bytes, container) {
-    await ensureInit();
-    await document.fonts.ready;
+    await readyHwp();
     const doc = new HwpDocument(bytes);
     try {
       const pages: HTMLElement[] = [];
