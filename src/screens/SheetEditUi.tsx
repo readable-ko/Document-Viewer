@@ -190,10 +190,12 @@ export function LeaveDialog() {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel className="h-14 text-lg">계속 고치기</AlertDialogCancel>
-          <AlertDialogAction onClick={leave} className="h-14 text-lg">
+          {/* 고친 내용을 버리는 쪽은 눈에 덜 띄게 하고, 계속 고치기를 주 버튼으로 둔다.
+              좁은 화면에서는 아래 순서가 뒤집혀 보여서 계속 고치기가 위에 온다 */}
+          <AlertDialogAction variant="outline" onClick={leave} className="h-14 text-lg text-red-700">
             저장하지 않고 나가기
           </AlertDialogAction>
+          <AlertDialogCancel variant="default" className="h-14 text-lg">계속 고치기</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
