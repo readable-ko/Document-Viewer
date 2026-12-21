@@ -26,10 +26,10 @@ export type HwpEditResult = {
   pagesAfter: number;
 };
 
-// 문단 안에 있어도 글자만 바꾸는 데 문제가 없는 컨트롤(구역 정의, 단 정의).
+// 문단 안에 있어도 글자만 바꾸는 데 문제가 없는 컨트롤: 구역 정의, 단 정의, 꼬리말, 새 번호 지정.
 // 그 밖의 컨트롤(표, 그림, 수식, 도형 등)이 든 문단은 막는다. 입력 칸에는 개체가 보이지 않아서
-// 고친 뒤 개체가 어디로 가는지 사용자가 알 수 없다. 한컴에서 열어 확인한 것만 이 목록에 넣는다
-const HARMLESS_CONTROLS: ReadonlySet<string> = new Set(['secd', 'cold']);
+// 고친 뒤 개체가 어디로 가는지 사용자가 알 수 없다. 고친 파일을 한컴에서 열어 확인한 것만 이 목록에 넣는다
+const HARMLESS_CONTROLS: ReadonlySet<string> = new Set(['secd', 'cold', 'foot', 'nwno']);
 
 type Rect = { pageIndex: number; x: number; y: number; width: number; height: number };
 type CursorRect = { pageIndex: number; x: number; y: number; height: number; cellBounds?: { x: number; y: number; w: number; h: number } };
