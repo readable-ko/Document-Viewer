@@ -88,7 +88,8 @@ for (const [i, name] of config.files.entries()) {
     console.log(JSON.stringify({
       sample: i,
       parts: before.size,
-      sameParts: [...after.keys()].join() === [...before.keys()].join(),
+      // 폴더 항목까지 포함한 zip 항목 목록이 같은지
+      sameEntries: Object.keys((await JSZip.loadAsync(result.bytes)).files).join() === Object.keys((await JSZip.loadAsync(original)).files).join(),
       changedParts,
       changed: result.changed.length,
       recalculated: result.recalculated.length,

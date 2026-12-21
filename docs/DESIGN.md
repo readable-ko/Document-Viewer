@@ -370,7 +370,7 @@ HWP는 rhwp 에디터, XLSX는 셀 값 수정, DOCX는 글자 바꾸기. 모두 
 방식은 원본 zip에서 바뀐 시트 XML과 `workbook.xml`만 문자열로 고치는 것이다. 나머지 파트는 바이트 그대로 둔다. ExcelJS로 통째로 다시 쓰면 샘플 하나에서 외부 링크 파트 6개, 인쇄 설정, calcChain, 정의된 이름 대부분이 사라져서 그 방식은 버렸다.
 
 1. 사용자가 고친 칸의 `<c>`만 바꾼다. 서식 번호(`s`)는 남긴다. 숫자는 `<v>`, 글자는 `t="inlineStr"`로 쓴다. 칸이나 행이 없으면 순서를 지켜 새로 넣는다. 수식 칸은 고치지 못하게 막는다.
-2. 고친 파일을 ExcelJS로 읽기만 해서 수식을 얻고(공유 수식은 칸마다 풀어 준다), [fast-formula-parser](https://github.com/LesterLyu/fast-formula-parser) 1.0.19(MIT)로 모두 다시 계산한다. 결과가 바뀐 수식 칸의 `<v>`만 고치고 `<f>`는 두지 않는다.
+2. 고친 파일을 ExcelJS로 읽기만 해서 수식을 얻고(공유 수식은 칸마다 풀어 준다), [fast-formula-parser](https://github.com/LesterLyu/fast-formula-parser) 1.0.19(MIT)로 모두 다시 계산한다. 결과가 바뀐 수식 칸의 `<v>`만 고치고 `<f>`는 건드리지 않는다.
 3. 외부 통합문서 참조, `TODAY` 같은 휘발 함수, 순환 참조, 계산 실패는 저장된 값을 그대로 둔다. Excel이 열 때 다시 계산하도록 `<calcPr fullCalcOnLoad="1">`을 넣는다.
 
 알게 된 것:

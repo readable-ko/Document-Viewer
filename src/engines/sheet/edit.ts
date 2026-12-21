@@ -180,9 +180,10 @@ export async function applyCellEdits(original: Uint8Array, edits: CellEdit[]): P
     changed.set(key(edit.at), { sheet: edit.at.sheet, cell: edit.at.cell.toUpperCase() });
   }
 
-  // 날짜를 그대로 두고 다시 묶어야 같은 edits 에서 같은 바이트가 나온다
+  // 날짜를 그대로 두고 다시 묶어야 같은 edits 에서 같은 바이트가 나온다.
+  // createFolders 를 끄지 않으면 원본에 없던 폴더 항목(xl/ 등)이 zip 에 생긴다
   const put = (path: string, content: string) => {
-    book.zip.file(path, content, { date: book.zip.file(path)?.date });
+    book.zip.file(path, content, { date: book.zip.file(path)?.date, createFolders: false });
   };
   const flush = () => {
     for (const [path, sheet] of sheets) if (sheet.dirty) put(path, serializeSheet(sheet));

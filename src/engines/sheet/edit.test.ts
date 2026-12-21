@@ -58,13 +58,19 @@ async function buildBook(): Promise<Uint8Array> {
 // 엑셀이 모르는 파트를 끼워 넣는다. 고친 뒤에도 바이트 그대로 남아야 한다
 const CUSTOM_XML = '<?xml version="1.0"?><root xmlns="urn:test">보존할 내용</root>';
 
+// 엑셀이 만든 파일처럼 폴더 항목 없이 파트만 담는다
 async function sample(options: { stripCalcPr?: boolean } = {}): Promise<Uint8Array> {
-  const zip = await JSZip.loadAsync(await buildBook());
-  zip.file('customXml/item1.xml', CUSTOM_XML);
-  if (options.stripCalcPr) {
-    const xml = await zip.file('xl/workbook.xml')!.async('string');
-    zip.file('xl/workbook.xml', xml.replace(/<calcPr\b[^>]*?\/>/, ''));
+  const source = await JSZip.loadAsync(await buildBook());
+  const zip = new JSZip();
+  for (const [path, file] of Object.entries(source.files)) {
+    if (file.dir) continue;
+    let content: string | Uint8Array = await file.async('uint8array');
+    if (options.stripCalcPr && path === 'xl/workbook.xml') {
+      content = new TextDecoder().decode(content).replace(/<calcPr\b[^>]*?\/>/, '');
+    }
+    zip.file(path, content, { createFolders: false });
   }
+  zip.file('customXml/item1.xml', CUSTOM_XML, { createFolders: false });
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
@@ -140,6 +146,8 @@ test('바꾸지 않은 파트는 바이트가 같고, 알 수 없는 파트와 �
   const result = await applyCellEdits(original, [num('C2', 15)]);
   const before = await parts(original);
   const after = await parts(result.bytes);
+  // 폴더 항목까지 포함한 zip 항목 목록이 같다
+  assert.deepEqual(Object.keys((await JSZip.loadAsync(result.bytes)).files), Object.keys((await JSZip.loadAsync(original)).files));
   assert.deepEqual([...after.keys()], [...before.keys()]);
   const quotePath = await sheetPathOf(original, QUOTE);
   const touched = new Set(['xl/workbook.xml', quotePath]);
