@@ -2,10 +2,10 @@ import { create } from 'zustand';
 import { contentId, indexedDbRecentStore, type RecentMeta } from './recents';
 import { detectFormat, type DocFormat } from '@/formats/detect';
 
-export type OpenDoc = { id: string; name: string; format: DocFormat | null; bytes: Uint8Array };
-
 // 문서가 어디서 왔는지. 개발용 샘플은 거래처 문서라 브라우저에 사본을 남기지 않는다.
 export type DocSource = 'picker' | 'recent' | 'sample' | 'intent';
+
+export type OpenDoc = { id: string; name: string; format: DocFormat | null; bytes: Uint8Array; source: DocSource };
 
 type DocState = {
   doc: OpenDoc | null;
@@ -16,6 +16,8 @@ type DocState = {
   openDocument: (input: { name: string; bytes: Uint8Array; source: DocSource }) => Promise<void>;
   openRecent: (id: string) => Promise<void>;
   closeDocument: () => void;
+  // 고친 사본을 열지 않고 최근 문서에만 넣는다
+  addRecentCopy: (input: { name: string; bytes: Uint8Array }) => Promise<void>;
   loadRecents: () => Promise<void>;
   removeRecent: (id: string) => Promise<void>;
 };
@@ -32,7 +34,7 @@ export const useDocStore = create<DocState>()((setState, getState) => ({
   async openDocument({ name, bytes, source }) {
     const id = await contentId(bytes);
     const format = detectFormat(bytes);
-    setState({ doc: { id, name, format, bytes }, notice: null });
+    setState({ doc: { id, name, format, bytes, source }, notice: null });
     // 뒤로 가기(안드로이드 뒤로 버튼 포함)로 첫 화면에 돌아오게 한다
     if (history.state?.screen !== 'viewer') history.pushState(VIEWER_STATE, '');
     if (source === 'sample') return;
@@ -58,6 +60,12 @@ export const useDocStore = create<DocState>()((setState, getState) => ({
   closeDocument() {
     if (history.state?.screen === 'viewer') history.back();
     else setState({ doc: null });
+  },
+
+  async addRecentCopy({ name, bytes }) {
+    const id = await contentId(bytes);
+    await recentStore.put({ id, name, format: detectFormat(bytes), size: bytes.byteLength, openedAt: Date.now() }, bytes);
+    await getState().loadRecents();
   },
 
   async loadRecents() {

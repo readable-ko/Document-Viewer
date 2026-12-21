@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import type { Renderer } from '../types';
 import { formatDbNum } from './korean-number';
 import {
-  applyMerges, colWidthPx, decodeRange, renderGrid, rowHeightPx,
+  applyMerges, colWidthPx, decodeRange, encodeCol, renderGrid, rowHeightPx,
   type GridCell, type GridImage, type GridSheet,
 } from './grid';
 
@@ -128,7 +128,9 @@ function sheetToGrid(
     const line: (GridCell | null)[] = [];
     for (let c = range.s.c; c <= range.e.c; c++) {
       const cell = row.getCell(c + 1);
-      line.push({ text: cellText(cell, formatted), style: cellStyle(cell), rowSpan: 1, colSpan: 1 });
+      line.push({
+        text: cellText(cell, formatted), style: cellStyle(cell), rowSpan: 1, colSpan: 1, address: `${encodeCol(c)}${r + 1}`,
+      });
     }
     cells.push(line);
   }
@@ -174,7 +176,9 @@ function sheetToGrid(
       height: br ? offsetY(br.row) - top : 100,
     });
   }
-  return { name: `${ws.name}${printArea ? ` (인쇄 영역 ${printArea})` : ''}`, colWidths, rowHeights, cells, images };
+  return {
+    name: `${ws.name}${printArea ? ` (인쇄 영역 ${printArea})` : ''}`, sheet: ws.name, colWidths, rowHeights, cells, images,
+  };
 }
 
 export const exceljsRenderer: Renderer = {

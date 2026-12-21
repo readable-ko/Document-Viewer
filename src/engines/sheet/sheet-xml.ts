@@ -1,6 +1,6 @@
 // 시트 XML(xl/worksheets/sheetN.xml)을 문자열 그대로 다룬다.
 // 고친 행만 다시 쓰고 나머지 글자는 한 글자도 바꾸지 않는다. 엑셀이 모르는 내용을 잃지 않으려는 것이다.
-import { decodeCell } from './grid.ts';
+import { decodeCell, encodeCol } from './grid.ts';
 
 // 칸에 들어갈 값. 수식 결과의 타입(t 속성)도 이것으로 정한다
 export type XmlValue =
@@ -55,12 +55,6 @@ export function attr(tag: string, name: string): string | undefined {
 
 function removeAttrs(attrs: string, names: string[]): string {
   return names.reduce((s, n) => s.replace(new RegExp(`\\s${n}=(?:"[^"]*"|'[^']*')`), ''), attrs);
-}
-
-export function encodeCol(col: number): string {
-  let s = '';
-  for (let n = col + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
-  return s;
 }
 
 export function parseSheet(xml: string): SheetXml {

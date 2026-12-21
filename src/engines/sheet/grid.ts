@@ -7,6 +7,7 @@ XLSX.SSF.load('yyyy-mm-dd', 14);
 
 export type GridCell = {
   text: string;
+  address?: string; // "F12". 칸 고치기에서 누른 칸을 찾는 데 쓴다
   style: Record<string, string>; // CSS 속성 이름(kebab-case) -> 값
   rowSpan: number;
   colSpan: number;
@@ -21,7 +22,8 @@ export type GridImage = {
 };
 
 export type GridSheet = {
-  name: string;
+  name: string; // 제목으로 보이는 이름
+  sheet?: string; // 파일 안 시트 이름. 칸 고치기에서 쓴다
   colWidths: number[]; // px
   rowHeights: number[]; // px
   // null 은 병합으로 가려진 칸
@@ -36,6 +38,13 @@ export function decodeCell(ref: string): { r: number; c: number } {
   let c = 0;
   for (const ch of m[1]) c = c * 26 + (ch.charCodeAt(0) - 64);
   return { r: Number(m[2]) - 1, c: c - 1 };
+}
+
+// 0부터 세는 열 번호 -> "A", "AA"
+export function encodeCol(col: number): string {
+  let s = '';
+  for (let n = col + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
 }
 
 export function decodeRange(range: string): { s: { r: number; c: number }; e: { r: number; c: number } } {
@@ -53,6 +62,7 @@ export const rowHeightPx = (pt: number | undefined) => Math.round(((pt ?? 15) * 
 export function renderGrid(sheet: GridSheet, container: HTMLElement): HTMLElement {
   const section = document.createElement('section');
   section.className = 'sheet-page';
+  if (sheet.sheet !== undefined) section.dataset.sheet = sheet.sheet;
   const title = document.createElement('div');
   title.className = 'sheet-title';
   title.textContent = sheet.name;
@@ -80,6 +90,7 @@ export function renderGrid(sheet: GridSheet, container: HTMLElement): HTMLElemen
       if (!cell) continue;
       const td = document.createElement('td');
       td.textContent = cell.text;
+      if (cell.address) td.dataset.cell = cell.address;
       if (cell.rowSpan > 1) td.rowSpan = cell.rowSpan;
       if (cell.colSpan > 1) td.colSpan = cell.colSpan;
       for (const [k, v] of Object.entries(cell.style)) td.style.setProperty(k, v);

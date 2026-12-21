@@ -16,7 +16,10 @@ type Pinch = {
   focal: Point;
 };
 
-export function attachZoomGestures(scroller: HTMLElement, stage: HTMLElement, zoom: ZoomControl): () => void {
+// canDoubleTap 이 false 면 두 번 톡 확대를 하지 않는다. 칸 고르기에서 한 번 누르기와 부딪치지 않게 하려는 것이다
+export function attachZoomGestures(
+  scroller: HTMLElement, stage: HTMLElement, zoom: ZoomControl, canDoubleTap: () => boolean = () => true,
+): () => void {
   let pinch: Pinch | null = null;
   let tapStart: { at: number; point: Point } | null = null;
   let lastTap: { at: number; point: Point } | null = null;
@@ -84,6 +87,11 @@ export function attachZoomGestures(scroller: HTMLElement, stage: HTMLElement, zo
       return;
     }
     if (!tapStart || e.touches.length > 0) return;
+    if (!canDoubleTap()) {
+      tapStart = null;
+      lastTap = null;
+      return;
+    }
     const tap = tapStart;
     tapStart = null;
     if (Date.now() - tap.at > DOUBLE_TAP_MS) return;
@@ -104,7 +112,7 @@ export function attachZoomGestures(scroller: HTMLElement, stage: HTMLElement, zo
 
   // PC 마우스 더블클릭. 터치 직후 따라오는 dblclick은 위에서 이미 처리했다
   const onDoubleClick = (e: MouseEvent) => {
-    if (Date.now() - lastTouchAt < 1000) return;
+    if (Date.now() - lastTouchAt < 1000 || !canDoubleTap()) return;
     zoom.commit(doubleTapTarget(zoom.scale(), zoom.fit()), local(e.clientX, e.clientY));
   };
 

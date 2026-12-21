@@ -8,6 +8,8 @@ type FileOpenedEvent = { path?: string; name?: string; mime?: string; error?: st
 
 type IncomingFilePlugin = {
   addListener(event: 'fileOpened', listener: (e: FileOpenedEvent) => void): Promise<PluginListenerHandle>;
+  // 앱 캐시에 파일을 쓰고 안드로이드 "공유" 창을 띄운다
+  shareDocument(options: { name: string; mimeType: string; base64: string }): Promise<void>;
 };
 
 const IncomingFile = registerPlugin<IncomingFilePlugin>('IncomingFile');
@@ -28,4 +30,24 @@ export async function listenForIncomingFiles(onError: (e: IncomingError) => void
     }
   });
   return () => void handle.remove();
+}
+
+// 고친 문서를 다른 앱(카카오톡 등)으로 보낸다. 브라우저(개발 서버)에서는 내려받기로 대신한다
+export async function shareDocument(name: string, bytes: Uint8Array, mimeType: string): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await IncomingFile.shareDocument({ name, mimeType, base64: toBase64(bytes) });
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mimeType }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
 }

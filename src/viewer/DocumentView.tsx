@@ -20,10 +20,12 @@ const RESCALE_DELAY = 200;
 
 // 문서 하나를 그리고, 확대·축소·쪽 번호를 맡는다.
 // 렌더러는 원래 크기로 그리고, 배율은 여기서 CSS zoom 하나로만 준다.
-export function DocumentView({ bytes, renderer, onStatus }: {
+// 같은 화면에서 bytes 만 바뀌면(칸을 고친 뒤) 보던 배율과 위치를 그대로 둔다.
+export function DocumentView({ bytes, renderer, onStatus, doubleTapZoom = true }: {
   bytes: Uint8Array;
   renderer: Renderer;
   onStatus?: (status: ViewStatus) => void;
+  doubleTapZoom?: boolean;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -31,6 +33,12 @@ export function DocumentView({ bytes, renderer, onStatus }: {
   const [status, setStatus] = useState<ViewStatus>({ kind: 'rendering' });
   const [page, setPage] = useState(0);
   const zoomRef = useRef<ZoomControl | null>(null);
+  // 다시 그리기 직전의 배율과 스크롤 위치
+  const lastViewRef = useRef<{ scale: number; left: number; top: number } | null>(null);
+  const doubleTapRef = useRef(doubleTapZoom);
+  useEffect(() => {
+    doubleTapRef.current = doubleTapZoom;
+  }, [doubleTapZoom]);
 
   useEffect(() => {
     onStatus?.(status);
@@ -67,8 +75,14 @@ export function DocumentView({ bytes, renderer, onStatus }: {
         const zoom = createZoomControl(scroller, content, r);
         zoomRef.current = zoom;
         zoom.fitNow();
+        const last = lastViewRef.current;
+        if (last) {
+          zoom.commit(last.scale, { x: 0, y: 0 });
+          scroller.scrollLeft = last.left;
+          scroller.scrollTop = last.top;
+        }
         content.style.visibility = '';
-        detach = attachZoomGestures(scroller, stage, zoom);
+        detach = attachZoomGestures(scroller, stage, zoom, () => doubleTapRef.current);
         setStatus({ kind: 'done', ms: Math.round(performance.now() - started), pageCount: r.pages.length, unit: r.unit, notes: r.notes });
       })
       .catch((e: unknown) => {
@@ -78,6 +92,9 @@ export function DocumentView({ bytes, renderer, onStatus }: {
     return () => {
       cancelled = true;
       detach();
+      if (zoomRef.current) {
+        lastViewRef.current = { scale: zoomRef.current.scale(), left: scroller.scrollLeft, top: scroller.scrollTop };
+      }
       zoomRef.current?.dispose();
       zoomRef.current = null;
       result?.dispose?.();
