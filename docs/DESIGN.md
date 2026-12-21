@@ -255,12 +255,23 @@ type FormatEngine = {
 };
 
 type EditOp =
-  | { kind: 'setCell'; sheet: string; cell: string; value: string | number } // XLSX: "B3"
+  | { kind: 'setCell'; sheet: string; cell: string; input: CellInput }      // XLSX: "B3"
   | { kind: 'fillField'; field: string; text: string }                      // HWP 누름틀
   | { kind: 'replaceText'; find: string; replace: string; nth?: number };   // HWP, DOCX
 ```
 
 AI 쪽은 이 `EditOp[]`를 도구 호출(tool calling) 결과로만 받는다. AI가 파일을 직접 고치지 않는다.
+
+`CellInput`은 칸에 넣을 값이다. 숫자와 글자를 문자열 하나로 받지 않고 나눠 받는다. "001" 같은 글자가 숫자 1로 바뀌지 않게 하려는 것이다.
+
+```ts
+type CellInput =
+  | { kind: 'number'; value: number }
+  | { kind: 'text'; value: string }
+  | { kind: 'empty' };                    // 값만 지우고 칸 서식은 남긴다
+```
+
+XLSX 칸 고치기의 실제 형태는 `src/engines/sheet/edit.ts`에 있다. `setCell`은 `CellEdit`(`{ at: { sheet, cell }, input }`)와 같은 내용이다.
 
 ## AI 설계 (3단계)
 
@@ -353,6 +364,36 @@ PWA(웹 앱 설치)로는 2단계를 대신할 수 없다. 다른 앱에서 파�
 ### Phase 2. 수정
 
 HWP는 rhwp 에디터, XLSX는 셀 값 수정, DOCX는 글자 바꾸기. 모두 사본 저장. 종료 조건: 수정한 파일을 PC의 한글과 Excel에서 다시 열어 내용과 서식이 유지된다.
+
+#### XLSX 칸 고치기 (2026-12-21, 측정)
+
+방식은 원본 zip에서 바뀐 시트 XML과 `workbook.xml`만 문자열로 고치는 것이다. 나머지 파트는 바이트 그대로 둔다. ExcelJS로 통째로 다시 쓰면 샘플 하나에서 외부 링크 파트 6개, 인쇄 설정, calcChain, 정의된 이름 대부분이 사라져서 그 방식은 버렸다.
+
+1. 사용자가 고친 칸의 `<c>`만 바꾼다. 서식 번호(`s`)는 남긴다. 숫자는 `<v>`, 글자는 `t="inlineStr"`로 쓴다. 칸이나 행이 없으면 순서를 지켜 새로 넣는다. 수식 칸은 고치지 못하게 막는다.
+2. 고친 파일을 ExcelJS로 읽기만 해서 수식을 얻고(공유 수식은 칸마다 풀어 준다), [fast-formula-parser](https://github.com/LesterLyu/fast-formula-parser) 1.0.19(MIT)로 모두 다시 계산한다. 결과가 바뀐 수식 칸의 `<v>`만 고치고 `<f>`는 두지 않는다.
+3. 외부 통합문서 참조, `TODAY` 같은 휘발 함수, 순환 참조, 계산 실패는 저장된 값을 그대로 둔다. Excel이 열 때 다시 계산하도록 `<calcPr fullCalcOnLoad="1">`을 넣는다.
+
+알게 된 것:
+
+- ExcelJS는 결과가 0인 수식의 저장값(`<v>0</v>`)을 값 없음으로 읽는다. 그래서 저장된 결과는 시트 XML에서 직접 읽는다.
+- fast-formula-parser는 한글 정의된 이름(예: `합계`)을 읽지 못한다. 수식 안에서 영문 별칭으로 바꿔 넘긴다. 한글 시트 이름은 따옴표가 없어도 읽는다.
+- 한 계산기로 수식 안의 다른 수식을 다시 계산하면 위치 정보가 섞인다. 재귀 깊이마다 계산기를 하나씩 둔다.
+
+샘플 xlsx 2개(`tools/check-xlsx-edit.mjs`, 수식이 참조하는 숫자 칸 하나를 바꿈):
+
+| 샘플 | 수식 칸 | 다시 계산된 칸 | 저장값 유지 | 같은 값을 넣었을 때 바뀐 칸 | 바뀐 파트 |
+| --- | --- | --- | --- | --- | --- |
+| `견적서 A.xlsx` | 81 | 25 | 0 | 0 | `workbook.xml`, 시트 2개 |
+| `견적서 B.xlsx` | 76 | 14 | 1(`TODAY`) | 0 | `workbook.xml`, 시트 2개 |
+
+고친 파일을 이 PC의 Excel(COM)로 열었다. 두 파일 모두 복구 없이 열렸고, Excel이 다시 계산한 수식 값이 파일에 쓴 값과 81/81, 75/76 같았다. 다른 하나는 `TODAY` 칸이다. 비교로 `calcPr` 자리를 일부러 틀린 파일은 Excel이 열지 못했다. 외부 링크와 인쇄 설정 파트는 바이트가 같다.
+
+남은 제한:
+
+- `.xls`는 고치지 못한다.
+- 날짜 서식 칸은 일련번호(숫자)로 고친다. 날짜 입력 칸은 아직 없다.
+- 배열 수식은 다시 계산하지 않고 저장값을 둔다. 배열 수식 범위 안의 칸을 고치는 것도 막지 않는다.
+- 수식이 수식을 부르는 사슬이 수천 단계로 길면 재귀가 깊어진다. 견적서 크기에서는 문제가 없다.
 
 ### Phase 3. AI
 

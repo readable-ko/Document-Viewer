@@ -1,0 +1,263 @@
+// 실행: node --test src/**/*.test.ts
+// 시험용 xlsx 는 ExcelJS 로 코드 안에서 만든다. 거래처 문서는 쓰지 않는다.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
+import * as XLSX from 'xlsx';
+import { applyCellEdits, readCellForEdit, withFullCalcOnLoad, type CellEdit } from './edit.ts';
+
+const QUOTE = '견적 서'; // 띄어쓰기가 있어 수식에서 따옴표로 감싸는 시트 이름
+const PRICES = '단가표';
+
+// 두 시트, 다른 시트 참조, 공유 수식, SUM, ROUNDDOWN, 정의된 이름, 스타일, 병합, TODAY
+async function buildBook(): Promise<Uint8Array> {
+  const wb = new ExcelJS.Workbook();
+  const quote = wb.addWorksheet(QUOTE);
+  const prices = wb.addWorksheet(PRICES);
+  prices.getCell('A1').value = '품목';
+  prices.getCell('B1').value = '단가';
+  [['볼트', 1200], ['너트', 300], ['와셔', 50]].forEach(([name, price], i) => {
+    prices.getCell(`A${i + 2}`).value = name;
+    prices.getCell(`B${i + 2}`).value = price;
+  });
+
+  quote.getCell('A1').value = '품목';
+  quote.getCell('F1').value = '메모';
+  const qty = [10, 20, 30];
+  const price = [1200, 300, 50];
+  for (let i = 0; i < 3; i++) {
+    const r = i + 2;
+    quote.getCell(`A${r}`).value = ['볼트', '너트', '와셔'][i];
+    quote.getCell(`B${r}`).value = { formula: `'${PRICES}'!B${r}`, result: price[i] };
+    quote.getCell(`C${r}`).value = qty[i];
+    quote.getCell(`C${r}`).numFmt = '#,##0';
+    quote.getCell(`C${r}`).border = { bottom: { style: 'thin' } };
+  }
+  // ExcelJS 타입 선언에는 shareType 이 없지만 실제로는 받는다
+  quote.getCell('D2').value = { formula: 'B2*C2', result: 12000, shareType: 'shared', ref: 'D2:D4' } as ExcelJS.CellFormulaValue;
+  quote.getCell('D3').value = { sharedFormula: 'D2', result: 6000 };
+  quote.getCell('D4').value = { sharedFormula: 'D2', result: 1500 };
+  // 저장된 값이 없는 수식(<v> 없음)
+  quote.getCell('E5').value = { formula: 'SUM(D2:D4)' } as ExcelJS.CellFormulaValue;
+  quote.getCell('E6').value = { formula: 'ROUNDDOWN(E5*1.1,-1)', result: 21450 };
+  quote.getCell('E7').value = { formula: '합계*2', result: 39000 };
+  quote.getCell('E8').value = { formula: 'TODAY()', result: 46000 };
+  quote.getCell('F5').value = { formula: 'IF(C2>50,"많음",0)', result: 0 };
+  quote.getCell('G5').value = { formula: 'D2/C3', result: 600 };
+  quote.getCell('F12').value = '아래 메모';
+  // 값 없이 서식만 있는 칸
+  quote.getCell('C9').border = { top: { style: 'thin' } };
+  quote.mergeCells('A10:C10');
+  quote.getCell('A10').value = '병합된 칸';
+  wb.definedNames.add(`'${QUOTE}'!$E$5`, '합계');
+  quote.pageSetup.printArea = 'A1:G12';
+  return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
+// 엑셀이 모르는 파트를 끼워 넣는다. 고친 뒤에도 바이트 그대로 남아야 한다
+const CUSTOM_XML = '<?xml version="1.0"?><root xmlns="urn:test">보존할 내용</root>';
+
+async function sample(options: { stripCalcPr?: boolean } = {}): Promise<Uint8Array> {
+  const zip = await JSZip.loadAsync(await buildBook());
+  zip.file('customXml/item1.xml', CUSTOM_XML);
+  if (options.stripCalcPr) {
+    const xml = await zip.file('xl/workbook.xml')!.async('string');
+    zip.file('xl/workbook.xml', xml.replace(/<calcPr\b[^>]*?\/>/, ''));
+  }
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+}
+
+async function parts(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
+  const zip = await JSZip.loadAsync(bytes);
+  const out = new Map<string, Uint8Array>();
+  for (const [path, file] of Object.entries(zip.files)) if (!file.dir) out.set(path, await file.async('uint8array'));
+  return out;
+}
+
+async function partText(bytes: Uint8Array, path: string): Promise<string> {
+  return (await JSZip.loadAsync(bytes)).file(path)!.async('string');
+}
+
+async function sheetPathOf(bytes: Uint8Array, name: string): Promise<string> {
+  const wb = await partText(bytes, 'xl/workbook.xml');
+  const rels = await partText(bytes, 'xl/_rels/workbook.xml.rels');
+  const rid = new RegExp(`<sheet [^>]*name="${name}"[^>]*r:id="([^"]+)"`).exec(wb)![1];
+  const target = new RegExp(`Id="${rid}"[^>]*Target="([^"]+)"`).exec(rels)?.[1] ?? new RegExp(`Target="([^"]+)"[^>]*Id="${rid}"`).exec(rels)![1];
+  return `xl/${target.replace(/^\/?xl\//, '')}`;
+}
+
+async function readBack(bytes: Uint8Array) {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(bytes.slice().buffer);
+  return wb;
+}
+
+const at = (cell: string, sheet = QUOTE) => ({ sheet, cell });
+const num = (cell: string, value: number): CellEdit => ({ at: at(cell), input: { kind: 'number', value } });
+
+test('수량을 바꾸면 그 칸과 합계가 다시 계산된다', async () => {
+  const original = await sample();
+  const result = await applyCellEdits(original, [num('C2', 15)]);
+  const wb = await readBack(result.bytes);
+  const ws = wb.getWorksheet(QUOTE)!;
+  assert.equal(ws.getCell('C2').value, 15);
+  const resultOf = (a: string) => (ws.getCell(a).value as ExcelJS.CellFormulaValue).result;
+  assert.equal(resultOf('D2'), 18000);
+  assert.equal(resultOf('E5'), 25500);
+  // 다른 시트 참조 -> 공유 수식 -> SUM -> ROUNDDOWN 으로 이어지는 계산
+  assert.equal(resultOf('E6'), 28050);
+  // 정의된 이름을 쓰는 수식
+  assert.equal(resultOf('E7'), 51000);
+  assert.deepEqual(result.changed, [at('C2')]);
+  assert.deepEqual(result.recalculated.map((a) => a.cell).sort(), ['D2', 'E5', 'E6', 'E7', 'G5']);
+  assert.deepEqual(result.kept, [at('E8')]);
+});
+
+test('공유 수식의 딸린 칸은 <f> 를 그대로 두고 <v> 만 바뀐다', async () => {
+  const original = await sample();
+  const result = await applyCellEdits(original, [num('C3', 40)]);
+  const path = await sheetPathOf(original, QUOTE);
+  const before = await partText(original, path);
+  const after = await partText(result.bytes, path);
+  const cellXml = (xml: string, ref: string) => new RegExp(`<c r="${ref}"[^>]*?(?:/>|>[\\s\\S]*?</c>)`).exec(xml)![0];
+  const fOf = (xml: string) => /<f\b[^>]*?(?:\/>|>[\s\S]*?<\/f>)/.exec(xml)![0];
+  assert.equal(fOf(cellXml(after, 'D3')), fOf(cellXml(before, 'D3')));
+  assert.match(cellXml(after, 'D3'), /<v>12000<\/v>/);
+  // 고치지 않은 칸은 글자 그대로다
+  assert.equal(cellXml(after, 'D4'), cellXml(before, 'D4'));
+});
+
+test('결과 타입이 바뀌면 t 속성도 바뀐다(글자, 오류)', async () => {
+  const result = await applyCellEdits(await sample(), [num('C2', 60), num('C3', 0)]);
+  const xml = await partText(result.bytes, await sheetPathOf(result.bytes, QUOTE));
+  assert.match(xml, /<c r="F5"[^>]* t="str"><f>[^<]*<\/f><v>많음<\/v><\/c>/);
+  assert.match(xml, /<c r="G5"[^>]* t="e"><f>[^<]*<\/f><v>#DIV\/0!<\/v><\/c>/);
+});
+
+test('바꾸지 않은 파트는 바이트가 같고, 알 수 없는 파트와 정의된 이름도 남는다', async () => {
+  const original = await sample();
+  const result = await applyCellEdits(original, [num('C2', 15)]);
+  const before = await parts(original);
+  const after = await parts(result.bytes);
+  assert.deepEqual([...after.keys()], [...before.keys()]);
+  const quotePath = await sheetPathOf(original, QUOTE);
+  const touched = new Set(['xl/workbook.xml', quotePath]);
+  for (const [path, bytes] of before) {
+    if (touched.has(path)) continue;
+    assert.deepEqual(after.get(path), bytes, `${path} 가 바뀌었다`);
+  }
+  assert.equal(new TextDecoder().decode(after.get('customXml/item1.xml')), CUSTOM_XML);
+  const wbXml = await partText(result.bytes, 'xl/workbook.xml');
+  assert.match(wbXml, /<definedName name="합계">/);
+  assert.match(wbXml, /_xlnm\.Print_Area/);
+});
+
+test('fullCalcOnLoad: 있는 calcPr 에 넣고, 없으면 정의된 이름 뒤에 만든다', async () => {
+  const withCalc = await applyCellEdits(await sample(), [num('C2', 15)]);
+  assert.match(await partText(withCalc.bytes, 'xl/workbook.xml'), /<calcPr calcId="\d+" fullCalcOnLoad="1"\/>/);
+
+  const without = await applyCellEdits(await sample({ stripCalcPr: true }), [num('C2', 15)]);
+  assert.match(await partText(without.bytes, 'xl/workbook.xml'), /<\/definedNames><calcPr fullCalcOnLoad="1"\/>/);
+
+  assert.equal(withFullCalcOnLoad('<workbook><calcPr fullCalcOnLoad="0" calcId="1"/></workbook>'), '<workbook><calcPr fullCalcOnLoad="1" calcId="1"/></workbook>');
+  assert.equal(
+    withFullCalcOnLoad('<workbook><sheets/><extLst/></workbook>'),
+    '<workbook><sheets/><calcPr fullCalcOnLoad="1"/><extLst/></workbook>',
+  );
+});
+
+test('수식 칸은 고칠 수 없다', async () => {
+  const original = await sample();
+  assert.deepEqual(await readCellForEdit(original, at('D2')), { editable: false, reason: 'formula' });
+  assert.deepEqual(await readCellForEdit(original, at('D3')), { editable: false, reason: 'formula' });
+  assert.deepEqual(await readCellForEdit(original, at('A1', '없는 시트')), { editable: false, reason: 'missing-sheet' });
+  await assert.rejects(applyCellEdits(original, [num('D3', 1)]), /수식/);
+});
+
+test('지금 값과 표시 문자열을 읽는다', async () => {
+  const original = await sample();
+  assert.deepEqual(await readCellForEdit(original, at('C2')), { editable: true, input: { kind: 'number', value: 10 }, display: '10' });
+  assert.deepEqual(await readCellForEdit(original, at('A2')), { editable: true, input: { kind: 'text', value: '볼트' }, display: '볼트' });
+  assert.deepEqual(await readCellForEdit(original, at('C9')), { editable: true, input: { kind: 'empty' }, display: '' });
+  const big = await applyCellEdits(original, [num('C2', 1234567)]);
+  assert.deepEqual(await readCellForEdit(big.bytes, at('C2')), {
+    editable: true, input: { kind: 'number', value: 1234567 }, display: '1,234,567',
+  });
+});
+
+test('글자는 inlineStr 로 쓰고 ExcelJS 와 SheetJS 가 모두 읽는다', async () => {
+  const text = '새 품목 <특가> & "할인"\u0001';
+  const result = await applyCellEdits(await sample(), [
+    { at: at('A2'), input: { kind: 'text', value: text } },
+    num('A3', 7), // 공유 문자열 칸을 숫자로
+  ]);
+  const xml = await partText(result.bytes, await sheetPathOf(result.bytes, QUOTE));
+  assert.match(xml, /<c r="A2"[^>]* t="inlineStr"><is><t xml:space="preserve">새 품목 &lt;특가&gt; &amp; &quot;할인&quot;<\/t><\/is><\/c>/);
+  assert.match(xml, /<c r="A3"(?: s="\d+")?><v>7<\/v><\/c>/);
+  const expected = '새 품목 <특가> & "할인"';
+  assert.equal((await readBack(result.bytes)).getWorksheet(QUOTE)!.getCell('A2').value, expected);
+  const sheet = XLSX.read(result.bytes).Sheets[QUOTE];
+  assert.equal(sheet.A2.v, expected);
+  assert.equal(sheet.A3.v, 7);
+  const read = await readCellForEdit(result.bytes, at('A2'));
+  assert.deepEqual(read, { editable: true, input: { kind: 'text', value: expected }, display: expected });
+});
+
+test('빈 값은 값만 지우고 서식은 남긴다', async () => {
+  const original = await sample();
+  const result = await applyCellEdits(original, [{ at: at('C2'), input: { kind: 'empty' } }]);
+  const xml = await partText(result.bytes, await sheetPathOf(result.bytes, QUOTE));
+  assert.match(xml, /<c r="C2" s="\d+"\/>/);
+  const ws = (await readBack(result.bytes)).getWorksheet(QUOTE)!;
+  assert.equal(ws.getCell('C2').numFmt, '#,##0');
+  assert.equal((ws.getCell('E5').value as ExcelJS.CellFormulaValue).result, 7500);
+});
+
+test('없는 칸과 없는 행은 순서를 지켜 새로 넣는다', async () => {
+  const original = await sample();
+  const result = await applyCellEdits(original, [
+    num('AA2', 1), num('Z2', 2), num('F1', 3), num('B20', 4), num('C11', 5),
+  ]);
+  const xml = await partText(result.bytes, await sheetPathOf(result.bytes, QUOTE));
+  const refs = [...xml.matchAll(/<c r="([A-Z]+\d+)"/g)].map((m) => m[1]);
+  const row2 = refs.filter((r) => /^[A-Z]+2$/.test(r));
+  assert.deepEqual(row2.slice(-2), ['Z2', 'AA2']);
+  const rows = [...xml.matchAll(/<row r="(\d+)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(rows, [...rows].sort((a, b) => a - b));
+  assert.ok(rows.includes(11) && rows.includes(20));
+  // F1 을 고쳐도 F12 는 그대로다
+  assert.match(xml, /<c r="F1"[^>]*><v>3<\/v><\/c>/);
+  assert.equal(XLSX.read(result.bytes).Sheets[QUOTE].F12.v, '아래 메모');
+  assert.match(xml, /<dimension ref="A1:AA20"\/>/);
+  const ws = (await readBack(result.bytes)).getWorksheet(QUOTE)!;
+  assert.equal(ws.getCell('B20').value, 4);
+  assert.equal(ws.getCell('AA2').value, 1);
+});
+
+test('같은 edits 를 두 번 적용하면 같은 바이트가 나온다', async () => {
+  const original = await sample();
+  const edits = [num('C2', 15), { at: at('A2'), input: { kind: 'text', value: '바뀐 품목' } } as CellEdit];
+  const a = await applyCellEdits(original, edits);
+  const b = await applyCellEdits(original, edits);
+  assert.deepEqual(a.bytes, b.bytes);
+  // 고친 결과에 다시 적용하지 않고 원본에서 시작하므로, 빈 edits 는 원본 그대로다
+  assert.equal((await applyCellEdits(original, [])).bytes, original);
+});
+
+test('순환 참조는 저장된 값을 그대로 둔다', async () => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('S');
+  ws.getCell('A1').value = 1;
+  ws.getCell('B1').value = { formula: 'C1+A1', result: 5 };
+  ws.getCell('C1').value = { formula: 'B1+1', result: 6 };
+  ws.getCell('D1').value = { formula: 'A1*10', result: 10 };
+  const original = new Uint8Array(await wb.xlsx.writeBuffer());
+  const result = await applyCellEdits(original, [{ at: { sheet: 'S', cell: 'A1' }, input: { kind: 'number', value: 2 } }]);
+  assert.deepEqual(result.kept.map((a) => a.cell).sort(), ['B1', 'C1']);
+  assert.deepEqual(result.recalculated, [{ sheet: 'S', cell: 'D1' }]);
+});
+
+test('숫자가 아닌 값은 거부한다', async () => {
+  await assert.rejects(applyCellEdits(await sample(), [num('C2', Number.NaN)]), /숫자/);
+});
