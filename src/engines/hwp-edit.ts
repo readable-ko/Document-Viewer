@@ -4,6 +4,7 @@
 // rhwp WASM 초기화는 부르는 쪽이 먼저 한다(브라우저는 hwp.ts 의 readyHwp, 시험은 wasm 파일에서 직접).
 import { HwpDocument } from '@rhwp/core';
 import { readCfbStream } from './cfb.ts';
+import { middleChange, type ParaForEdit } from './para-edit.ts';
 
 export type HwpCellStep = { controlIndex: number; cellIndex: number; cellParaIndex: number };
 // 고칠 문단의 자리. 본문 문단이거나 표 칸 안의 문단이다. 표 안의 표는 경로가 길어진다
@@ -12,12 +13,9 @@ export type HwpParaRef =
   | { kind: 'cell'; section: number; parentPara: number; path: [HwpCellStep, ...HwpCellStep[]] };
 // 문단 전체의 새 글자. \n 은 같은 문단 안의 줄 나눔이 되어 문단 번호가 바뀌지 않는다
 export type HwpEdit = { at: HwpParaRef; text: string };
-export type HwpParaForEdit =
-  | { editable: true; text: string }
-  | { editable: false; reason: 'object' | 'read-only' };
 // 쪽 위의 사각형. 단위는 rhwp 쪽 좌표(px, A4 폭 793.7)
 export type HwpMark = { page: number; x: number; y: number; width: number; height: number };
-export type HwpHit = { at: HwpParaRef; para: HwpParaForEdit; marks: HwpMark[] };
+export type HwpHit = { at: HwpParaRef; para: ParaForEdit; marks: HwpMark[] };
 export type HwpEditResult = {
   bytes: Uint8Array;
   changed: HwpParaRef[];
@@ -173,23 +171,6 @@ function paraAt(doc: HwpDocument, at: HwpParaRef): Para {
         : { page: c.pageIndex, x: c.x, y: c.y, width: c.height, height: c.height }];
     },
   };
-}
-
-const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
-const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
-
-// 앞뒤 같은 부분을 뺀 가운데. 이모지 같은 서로게이트 쌍은 가르지 않는다
-function middleChange(before: string, after: string): { offset: number; count: number; text: string } {
-  let head = 0;
-  while (head < before.length && head < after.length && before[head] === after[head]) head++;
-  if (head > 0 && isHighSurrogate(before.charCodeAt(head - 1))) head--;
-  let tail = 0;
-  while (
-    tail < before.length - head && tail < after.length - head
-    && before[before.length - 1 - tail] === after[after.length - 1 - tail]
-  ) tail++;
-  if (tail > 0 && isLowSurrogate(before.charCodeAt(before.length - tail))) tail--;
-  return { offset: head, count: before.length - head - tail, text: after.slice(head, after.length - tail) };
 }
 
 // 누른 자리(쪽 번호, 쪽 좌표)의 문단. 여백을 눌러도 가장 가까운 문단이 잡힌다

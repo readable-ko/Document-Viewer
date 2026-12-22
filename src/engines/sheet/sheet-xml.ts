@@ -1,5 +1,6 @@
 // 시트 XML(xl/worksheets/sheetN.xml)을 문자열 그대로 다룬다.
 // 고친 행만 다시 쓰고 나머지 글자는 한 글자도 바꾸지 않는다. 엑셀이 모르는 내용을 잃지 않으려는 것이다.
+import { attr, escapeXml, stripInvalidXmlChars, unescapeXml } from '../ooxml.ts';
 import { decodeCell, encodeCol } from './grid.ts';
 
 // 칸에 들어갈 값. 수식 결과의 타입(t 속성)도 이것으로 정한다
@@ -27,31 +28,6 @@ export type CellRead = { formula: boolean; style: number; value: XmlValue | { ki
 
 const ROW_RE = /<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g;
 const CELL_RE = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
-
-export function escapeXml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-export function unescapeXml(text: string): string {
-  return text.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, e: string) => {
-    if (e === 'amp') return '&';
-    if (e === 'lt') return '<';
-    if (e === 'gt') return '>';
-    if (e === 'quot') return '"';
-    if (e === 'apos') return "'";
-    return String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1)));
-  });
-}
-
-// XML 1.0 에 넣을 수 없는 제어 문자를 지운다(탭, 줄바꿈은 둔다)
-export function stripInvalidXmlChars(text: string): string {
-  return text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
-}
-
-export function attr(tag: string, name: string): string | undefined {
-  const m = new RegExp(`\\s${name}=(?:"([^"]*)"|'([^']*)')`).exec(tag);
-  return m ? unescapeXml(m[1] ?? m[2]) : undefined;
-}
 
 function removeAttrs(attrs: string, names: string[]): string {
   return names.reduce((s, n) => s.replace(new RegExp(`\\s${n}=(?:"[^"]*"|'[^']*')`), ''), attrs);

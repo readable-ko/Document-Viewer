@@ -3,10 +3,11 @@
 // ExcelJS 로 통째로 다시 쓰면 외부 링크와 정의된 이름이 사라져서 그 방식은 쓰지 않는다.
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
+import { attr, mainPartPath, readPart, readRelationships, unescapeXml, writePart } from '../ooxml.ts';
 import { formatDbNum } from './korean-number.ts';
 import { recalculate, type DefinedName } from './recalc.ts';
 import {
-  attr, formulaResults, parseSheet, readCell, serializeSheet, textOf, unescapeXml, writeFormulaResult, writeInput,
+  formulaResults, parseSheet, readCell, serializeSheet, textOf, writeFormulaResult, writeInput,
   type SheetXml, type XmlValue,
 } from './sheet-xml.ts';
 
@@ -37,13 +38,9 @@ type Book = {
 
 async function openBook(bytes: Uint8Array): Promise<Book> {
   const zip = await JSZip.loadAsync(bytes);
-  const rootRels = await text(zip, '_rels/.rels');
-  const workbookTarget = relationships(rootRels).find((r) => r.type.endsWith('/officeDocument'))?.target ?? 'xl/workbook.xml';
-  const workbookPath = resolvePath('', workbookTarget);
-  const workbookXml = await text(zip, workbookPath);
-  const dir = workbookPath.slice(0, workbookPath.lastIndexOf('/') + 1);
-  const relsPath = `${dir}_rels/${workbookPath.slice(dir.length)}.rels`;
-  const rels = new Map(relationships(await text(zip, relsPath)).map((r) => [r.id, r]));
+  const workbookPath = await mainPartPath(zip, 'xl/workbook.xml');
+  const workbookXml = await readPart(zip, workbookPath);
+  const rels = new Map((await readRelationships(zip, workbookPath)).map((r) => [r.id, r]));
 
   const sheetPaths = new Map<string, string>();
   for (const m of workbookXml.matchAll(/<sheet\b[^>]*?\/?>/g)) {
@@ -51,7 +48,7 @@ async function openBook(bytes: Uint8Array): Promise<Book> {
     const rid = /\s[\w]+:id="([^"]*)"/.exec(m[0])?.[1];
     const rel = rid ? rels.get(rid) : undefined;
     if (!name || !rel || !rel.type.endsWith('/worksheet')) continue;
-    sheetPaths.set(name.toLowerCase(), resolvePath(dir, rel.target));
+    sheetPaths.set(name.toLowerCase(), rel.target);
   }
   const names: DefinedName[] = [];
   for (const m of workbookXml.matchAll(/<definedName\b([^>]*)>([\s\S]*?)<\/definedName>/g)) {
@@ -60,31 +57,6 @@ async function openBook(bytes: Uint8Array): Promise<Book> {
     if (name) names.push({ name, localSheetId: local === undefined ? undefined : Number(local), ref: unescapeXml(m[2]) });
   }
   return { zip, workbookPath, workbookXml, sheetPaths, names };
-}
-
-async function text(zip: JSZip, path: string): Promise<string> {
-  const file = zip.file(path);
-  if (!file) throw new Error(`엑셀 파일 안에 ${path} 가 없어요`);
-  return file.async('string');
-}
-
-function relationships(xml: string): { id: string; type: string; target: string }[] {
-  return [...xml.matchAll(/<Relationship\b[^>]*?\/?>/g)].map((m) => ({
-    id: attr(m[0], 'Id') ?? '',
-    type: attr(m[0], 'Type') ?? '',
-    target: attr(m[0], 'Target') ?? '',
-  }));
-}
-
-// 관계 파일의 Target 은 그 파트 폴더 기준 상대 경로이거나 / 로 시작하는 절대 경로다
-function resolvePath(dir: string, target: string): string {
-  const parts = (target.startsWith('/') ? target.slice(1) : dir + target).split('/');
-  const out: string[] = [];
-  for (const p of parts) {
-    if (p === '..') out.pop();
-    else if (p !== '.' && p !== '') out.push(p);
-  }
-  return out.join('/');
 }
 
 function toXmlInput(input: CellInput): XmlValue | null {
@@ -97,7 +69,7 @@ export async function readCellForEdit(bytes: Uint8Array, at: CellAddress): Promi
   const book = await openBook(bytes);
   const path = book.sheetPaths.get(at.sheet.toLowerCase());
   if (!path) return { editable: false, reason: 'missing-sheet' };
-  const cell = readCell(parseSheet(await text(book.zip, path)), at.cell);
+  const cell = readCell(parseSheet(await readPart(book.zip, path)), at.cell);
   if (cell.formula) return { editable: false, reason: 'formula' };
   const v = cell.value;
   if (!v) return { editable: true, input: { kind: 'empty' }, display: '' };
@@ -166,7 +138,7 @@ export async function applyCellEdits(original: Uint8Array, edits: CellEdit[]): P
     if (!path) throw new Error(`시트 "${name}" 가 없어요`);
     let sheet = sheets.get(path);
     if (!sheet) {
-      sheet = parseSheet(await text(book.zip, path));
+      sheet = parseSheet(await readPart(book.zip, path));
       sheets.set(path, sheet);
     }
     return { path, sheet };
@@ -180,13 +152,8 @@ export async function applyCellEdits(original: Uint8Array, edits: CellEdit[]): P
     changed.set(key(edit.at), { sheet: edit.at.sheet, cell: edit.at.cell.toUpperCase() });
   }
 
-  // 날짜를 그대로 두고 다시 묶어야 같은 edits 에서 같은 바이트가 나온다.
-  // createFolders 를 끄지 않으면 원본에 없던 폴더 항목(xl/ 등)이 zip 에 생긴다
-  const put = (path: string, content: string) => {
-    book.zip.file(path, content, { date: book.zip.file(path)?.date, createFolders: false });
-  };
   const flush = () => {
-    for (const [path, sheet] of sheets) if (sheet.dirty) put(path, serializeSheet(sheet));
+    for (const [path, sheet] of sheets) if (sheet.dirty) writePart(book.zip, path, serializeSheet(sheet));
   };
 
   // 사용자 값만 넣은 상태로 한 번 묶어 수식을 다시 계산한다. 이 묶음은 계산용이라 압축하지 않는다
@@ -200,7 +167,7 @@ export async function applyCellEdits(original: Uint8Array, edits: CellEdit[]): P
     writeFormulaResult(sheet, r.cell, r.value);
   }
   flush();
-  put(book.workbookPath, withFullCalcOnLoad(book.workbookXml));
+  writePart(book.zip, book.workbookPath, withFullCalcOnLoad(book.workbookXml));
 
   const bytes = await book.zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
   return {
