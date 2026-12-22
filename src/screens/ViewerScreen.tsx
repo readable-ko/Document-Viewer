@@ -9,11 +9,12 @@ import type { Renderer } from '@/engines/types';
 import type { DocFormat } from '@/formats/detect';
 import { DocumentView, type ViewStatus } from '@/viewer/DocumentView';
 import { EditBar, LeaveDialog, PickBanner, WorkingOverlay, type EditorUi } from './EditUi';
+import { docxEditorUi } from './DocxEditUi';
 import { hwpEditorUi } from './HwpEditUi';
 import { sheetEditorUi } from './SheetEditUi';
 
 // 고칠 수 있는 형식의 화면 조각. 상태 스토어 표(editStoreFor)와 같은 형식만 둔다
-const EDITOR_UI: Partial<Record<DocFormat, EditorUi>> = { xlsx: sheetEditorUi, hwp: hwpEditorUi };
+const EDITOR_UI: Partial<Record<DocFormat, EditorUi>> = { xlsx: sheetEditorUi, hwp: hwpEditorUi, docx: docxEditorUi };
 
 const OFF: EditMode<unknown> = { kind: 'off' };
 

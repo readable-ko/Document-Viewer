@@ -4,7 +4,7 @@ import { shareDocument } from './incoming';
 import { useDocStore, type OpenDoc } from './store';
 
 // 문서 고치기 화면의 상태. 편집 모드, 고친 목록, 마지막 결과를 한 곳에 둔다.
-// 형식(엑셀 칸, 한글 문단)마다 다른 것은 EditSpec 의 읽기, 적용, 사본 형식뿐이고 흐름은 같다.
+// 형식(엑셀 칸, 한글과 워드 문단)마다 다른 것은 EditSpec 의 읽기, 적용, 사본 형식뿐이고 흐름은 같다.
 // 안드로이드 뒤로 버튼도 이 상태를 보고 나가기 확인 창을 띄운다.
 
 export type EditResult = { bytes: Uint8Array; changed: readonly unknown[] };

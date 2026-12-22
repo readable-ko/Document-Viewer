@@ -1,3 +1,4 @@
+import { applyDocxEdits, readParagraph, type DocxParaRef, type DocxTarget } from '@/engines/docx-edit';
 import { readyHwp } from '@/engines/hwp';
 import { applyHwpEdits, hitParagraph, type HwpEdit } from '@/engines/hwp-edit';
 import { applyCellEdits, readCellForEdit, type CellAddress, type CellForEdit } from '@/engines/sheet/edit';
@@ -32,6 +33,18 @@ export const useHwpEditStore = createEditStore({
   },
 });
 
+// 누른 문단. 번호가 없는 자리는 고칠 수 없는 까닭을 적는다.
+// outside 는 본문(document.xml) 밖에 있는 머리말, 꼬리말, 각주다. none 은 그 쪽에 번호 붙은 문단이 하나도 없을 때다
+export type DocxPlace = DocxParaRef | 'outside' | 'none';
+
+export const useDocxEditStore = createEditStore({
+  extension: 'docx',
+  mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  read: async (bytes, place: DocxPlace): Promise<DocxTarget | 'outside' | 'none' | null> =>
+    typeof place === 'string' ? place : readParagraph(bytes, place),
+  apply: applyDocxEdits,
+});
+
 // 고치기가 없는 형식. 뒤로 가면 바로 닫는다
 const closeDocument = () => useDocStore.getState().closeDocument();
 const IDLE: EditCore = {
@@ -44,6 +57,6 @@ const IDLE: EditCore = {
 export type EditCoreStore = { (): EditCore; getState: () => EditCore };
 const idleStore: EditCoreStore = Object.assign(() => IDLE, { getState: () => IDLE });
 
-const STORES: Partial<Record<DocFormat, EditCoreStore>> = { xlsx: useSheetEditStore, hwp: useHwpEditStore };
+const STORES: Partial<Record<DocFormat, EditCoreStore>> = { xlsx: useSheetEditStore, hwp: useHwpEditStore, docx: useDocxEditStore };
 
 export const editStoreFor = (format: DocFormat | null): EditCoreStore => (format && STORES[format]) || idleStore;

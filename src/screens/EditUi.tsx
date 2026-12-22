@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import type { ViewStatus } from '@/viewer/DocumentView';
 
-// 고치기 화면에서 형식(엑셀, 한글)과 상관없는 조각들. 형식마다 다른 것은 EditorUi 로 받는다.
+// 고치기 화면에서 형식(엑셀, 한글, 워드)과 상관없는 조각들. 형식마다 다른 것은 EditorUi 로 받는다.
 
 // 형식별 화면 조각. 상태는 각 형식의 스토어에서 읽는다
 export type EditorUi = {
