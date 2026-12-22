@@ -10,7 +10,8 @@ const asLatin1 = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes);
 const utf16le = (s: string) => [...s].map((c) => `${c}\0`).join('');
 
 function detectZip(text: string): DocFormat | null {
-  if (text.includes('word/document.xml')) return 'docx';
+  // 본문 이름이 word/document2.xml 인 파일도 있다
+  if (/word\/document\d*\.xml/.test(text)) return 'docx';
   if (text.includes('xl/workbook.xml')) return 'xlsx';
   if (text.includes('ppt/presentation.xml')) return 'pptx';
   if (text.includes('application/hwp+zip') || text.includes('Contents/section0.xml')) return 'hwpx';

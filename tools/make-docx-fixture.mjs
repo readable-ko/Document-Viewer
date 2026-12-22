@@ -39,8 +39,8 @@ const textBox = '<mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>'
   + '<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1800000" cy="360000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
   + '<a:ln w="6350"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></wps:spPr>'
   + `<wps:txbx><w:txbxContent>${boxText}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline>`
-  + '</w:drawing></mc:Choice><mc:Fallback><w:pict><v:rect style="width:141.7pt;height:28.35pt">'
-  + `<v:textbox><w:txbxContent>${boxText}</w:txbxContent></v:textbox></v:rect></w:pict></mc:Fallback></mc:AlternateContent>`;
+  + '</w:drawing></mc:Choice><mc:Fallback><w:pict><v:shape style="width:141.7pt;height:28.35pt">'
+  + `<v:textbox><w:txbxContent>${boxText}</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent>`;
 
 const picture = '<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="360000" cy="360000"/><wp:docPr id="11" name="그림"/>'
   + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>'

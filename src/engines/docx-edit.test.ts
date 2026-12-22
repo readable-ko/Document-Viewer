@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import JSZip from 'jszip';
+import { detectFormat } from '../formats/detect.ts';
 import { applyDocxEdits, readParagraph, type DocxEdit } from './docx-edit.ts';
 import { paraMark, paraOfMark, scanParagraphs, tagParagraphs } from './docx-xml.ts';
 
@@ -208,7 +209,9 @@ test('본문 파일 이름이 document.xml 이 아니어도 관계 파일을 따
     zip.remove(from);
   }
   for (const path of ['_rels/.rels', '[Content_Types].xml']) zip.file(path, (await part(form, path)).replace('word/document.xml', 'word/document2.xml'));
-  const after = await edit(await zip.generateAsync({ type: 'uint8array' }), [PARA.note, '바꿈']);
+  const renamed = await zip.generateAsync({ type: 'uint8array' });
+  assert.equal(detectFormat(renamed), 'docx');
+  const after = await edit(renamed, [PARA.note, '바꿈']);
   assert.match(await part(after, 'word/document2.xml'), /바꿈/);
   assert.deepEqual(await look(after, PARA.note), { text: '바꿈' });
 });
