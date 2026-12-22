@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 문서 내용이 밖으로 나가지 않게, 문서나 라이브러리가 외부 주소를 부르는 것을 막는다 -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' data: blob:; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' data: blob:; form-action 'none'" />
     <title>문서 보기</title>
   </head>
   <body>
