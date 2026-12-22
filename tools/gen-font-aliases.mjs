@@ -24,6 +24,10 @@ for (const [families, pkg] of [[SANS, 'noto-sans-kr'], [SERIF, 'noto-serif-kr']]
   }
 }
 
+// 한글 수식(rhwp)이 찾는 글꼴 이름이라 별명이 필요 없다. 패키지가 주는 CSS는 unicode-range가 라틴 글자뿐이라
+// 수식 글자(U+1D44E 등)에 적용되지 않는다. 그래서 범위 없이 직접 쓴다.
+rules.push(face('STIX Two Math', 'stix-two-math', 'latin', 400));
+
 const out = new URL('../src/styles/font-aliases.css', import.meta.url);
 writeFileSync(out, `/* tools/gen-font-aliases.mjs 가 생성한 파일. 직접 고치지 않는다. */\n${rules.join('\n')}\n`);
 console.log(`${rules.length} rules -> ${out.pathname}`);

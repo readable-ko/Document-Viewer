@@ -103,3 +103,4 @@
 @font-face{font-family:"휴먼명조";src:url("/node_modules/@fontsource/noto-serif-kr/files/noto-serif-kr-latin-400-normal.woff2") format("woff2");font-weight:400;font-display:block}
 @font-face{font-family:"휴먼명조";src:url("/node_modules/@fontsource/noto-serif-kr/files/noto-serif-kr-korean-700-normal.woff2") format("woff2");font-weight:700;font-display:block}
 @font-face{font-family:"휴먼명조";src:url("/node_modules/@fontsource/noto-serif-kr/files/noto-serif-kr-latin-700-normal.woff2") format("woff2");font-weight:700;font-display:block}
+@font-face{font-family:"STIX Two Math";src:url("/node_modules/@fontsource/stix-two-math/files/stix-two-math-latin-400-normal.woff2") format("woff2");font-weight:400;font-display:block}

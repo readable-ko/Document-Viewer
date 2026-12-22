@@ -1,5 +1,6 @@
 import init, { HwpDocument } from '@rhwp/core';
 import wasmUrl from '@rhwp/core/rhwp_bg.wasm?url';
+import { replaceEquationFonts } from './hwp-equation';
 import { pageFrame, type Renderer } from './types';
 
 let ready: Promise<unknown> | null = null;
@@ -37,13 +38,17 @@ export const hwpRenderer: Renderer = {
     const doc = new HwpDocument(bytes);
     try {
       const pages: HTMLElement[] = [];
+      const unknown = new Set<string>();
       for (let i = 0; i < doc.pageCount(); i++) {
         const frame = pageFrame(container);
-        frame.innerHTML = doc.renderPageSvg(i);
+        const page = replaceEquationFonts(doc.renderPageSvg(i));
+        for (const ch of page.unknown) unknown.add(ch);
+        frame.innerHTML = page.svg;
         pages.push(frame);
       }
       // SVG라서 확대해도 선명하다. 다시 그릴 필요가 없다
-      return { pages, unit: 'page', notes: [] };
+      const codes = [...unknown].map((ch) => `U+${ch.codePointAt(0)?.toString(16).toUpperCase()}`);
+      return { pages, unit: 'page', notes: codes.length > 0 ? [`바꾸지 못한 수식 글자 ${codes.join(', ')}`] : [] };
     } finally {
       doc.free();
     }

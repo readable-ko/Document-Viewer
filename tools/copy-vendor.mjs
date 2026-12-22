@@ -8,3 +8,11 @@ for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
   cpSync(new URL(`node_modules/pdfjs-dist/${dir}/`, root), new URL(`${dir}/`, dest), { recursive: true });
 }
 console.log('pdf.js 자원 복사 완료');
+
+// 앱에 넣어 배포하는 글꼴(OFL)과 코드표를 옮겨 온 rhwp(MIT)의 라이선스 원문을 앱에 함께 넣는다.
+const licenses = new URL('public/vendor/licenses/', root);
+rmSync(licenses, { recursive: true, force: true });
+for (const pkg of ['@fontsource/noto-sans-kr', '@fontsource/noto-serif-kr', '@fontsource/stix-two-math', '@rhwp/core']) {
+  cpSync(new URL(`node_modules/${pkg}/LICENSE`, root), new URL(`${pkg.split('/').join('-')}.txt`, licenses));
+}
+console.log('라이선스 복사 완료');
