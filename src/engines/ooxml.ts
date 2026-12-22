@@ -1,5 +1,5 @@
 // 오피스 파일(xlsx, docx)의 zip 과 XML 을 문자열 그대로 다루는 조각들. 엑셀과 워드 고치기가 같이 쓴다.
-import type JSZip from 'jszip';
+import JSZip from 'jszip';
 
 export function escapeXml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -22,7 +22,7 @@ export function stripInvalidXmlChars(text: string): string {
 }
 
 export function attr(tag: string, name: string): string | undefined {
-  const m = new RegExp(`\\s${name}=(?:"([^"]*)"|'([^']*)')`).exec(tag);
+  const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
   return m ? unescapeXml(m[1] ?? m[2]) : undefined;
 }
 
@@ -40,10 +40,10 @@ export function writePart(zip: JSZip, path: string, content: string): void {
 
 export type Relationship = { id: string; type: string; target: string }; // target 은 zip 안 경로
 
-// 파트 하나의 관계 목록. 파트 경로가 '' 이면 파일 전체의 관계(_rels/.rels)다
+// 파트 하나의 관계 목록. 파트 경로가 '' 이면 파일 전체의 관계(_rels/.rels)다. 관계가 없는 파트에는 관계 파일도 없다
 export async function readRelationships(zip: JSZip, part: string): Promise<Relationship[]> {
   const dir = part.slice(0, part.lastIndexOf('/') + 1);
-  const xml = await readPart(zip, `${dir}_rels/${part.slice(dir.length)}.rels`);
+  const xml = await zip.file(`${dir}_rels/${part.slice(dir.length)}.rels`)?.async('string') ?? '';
   return [...xml.matchAll(/<Relationship\b[^>]*?\/?>/g)].map((m) => ({
     id: attr(m[0], 'Id') ?? '',
     type: attr(m[0], 'Type') ?? '',
@@ -51,10 +51,14 @@ export async function readRelationships(zip: JSZip, part: string): Promise<Relat
   }));
 }
 
-// 본문 파트(xl/workbook.xml, word/document.xml)의 경로. word/document2.xml 처럼 이름이 다른 파일도 있다
-export async function mainPartPath(zip: JSZip, usual: string): Promise<string> {
+export type OoxmlFile = { zip: JSZip; path: string; xml: string }; // path 와 xml 은 본문 파트의 것
+
+// 파일을 열고 본문 파트(xl/workbook.xml, word/document.xml)를 읽는다. word/document2.xml 처럼 이름이 다른 파일도 있다
+export async function openOoxml(bytes: Uint8Array, usualPath: string): Promise<OoxmlFile> {
+  const zip = await JSZip.loadAsync(bytes);
   const rels = await readRelationships(zip, '');
-  return rels.find((r) => r.type.endsWith('/officeDocument'))?.target ?? usual;
+  const path = rels.find((r) => r.type.endsWith('/officeDocument'))?.target ?? usualPath;
+  return { zip, path, xml: await readPart(zip, path) };
 }
 
 // 관계 파일의 Target 은 그 파트 폴더 기준 상대 경로이거나 / 로 시작하는 절대 경로다

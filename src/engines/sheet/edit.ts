@@ -1,9 +1,9 @@
 // xlsx 칸 값 고치기. 원본 zip 을 열어 바뀐 시트 XML 과 workbook.xml 만 문자열로 고친다.
 // 나머지 파트(외부 링크, 인쇄 설정, calcChain 등)는 원래 바이트 그대로 둔다.
 // ExcelJS 로 통째로 다시 쓰면 외부 링크와 정의된 이름이 사라져서 그 방식은 쓰지 않는다.
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
 import * as XLSX from 'xlsx';
-import { attr, mainPartPath, readPart, readRelationships, unescapeXml, writePart } from '../ooxml.ts';
+import { attr, openOoxml, readPart, readRelationships, unescapeXml, writePart } from '../ooxml.ts';
 import { formatDbNum } from './korean-number.ts';
 import { recalculate, type DefinedName } from './recalc.ts';
 import {
@@ -37,9 +37,7 @@ type Book = {
 };
 
 async function openBook(bytes: Uint8Array): Promise<Book> {
-  const zip = await JSZip.loadAsync(bytes);
-  const workbookPath = await mainPartPath(zip, 'xl/workbook.xml');
-  const workbookXml = await readPart(zip, workbookPath);
+  const { zip, path: workbookPath, xml: workbookXml } = await openOoxml(bytes, 'xl/workbook.xml');
   const rels = new Map((await readRelationships(zip, workbookPath)).map((r) => [r.id, r]));
 
   const sheetPaths = new Map<string, string>();
