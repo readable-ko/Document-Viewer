@@ -107,10 +107,10 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
       <DialogDescription className="text-lg text-neutral-600">
         지금 값 <strong className="ml-1 text-xl text-neutral-900">{cell.display || '(비어 있음)'}</strong>
       </DialogDescription>
+      {/* 숫자 칸과 빈 칸에도 글자 자판을 띄운다. 숫자 자판에서는 글자로 바꿀 수 없다 */}
       <input
         autoFocus
         aria-label="새 값"
-        inputMode={cell.input.kind === 'text' ? 'text' : 'decimal'}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
