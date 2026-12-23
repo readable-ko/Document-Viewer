@@ -23,8 +23,9 @@ export type CellForEdit =
 export type EditResult = {
   bytes: Uint8Array;
   changed: CellAddress[]; // 사용자가 바꾼 칸
-  recalculated: CellAddress[]; // 값이 바뀐 수식 칸
+  recalculated: CellAddress[]; // 값이 바뀐 수식 칸. stale 에 든 칸은 뺀다
   kept: CellAddress[]; // 외부 링크, TODAY 같은 휘발 함수, 계산 실패로 캐시값을 그대로 둔 수식 칸
+  stale: CellAddress[]; // 고친 값이 반영되지 않아 예전 값일 수 있는 수식 칸
 };
 
 // 열어 둔 통합문서. 시트 이름으로 시트 XML 경로를 찾는다
@@ -128,7 +129,7 @@ const key = (a: CellAddress) => `${a.sheet.toLowerCase()}!${a.cell.toUpperCase()
 
 // 항상 원본에서 시작해 edits 전체를 다시 적용한다(멱등). 되돌리기는 마지막 edit 을 빼고 다시 부르면 된다.
 export async function applyCellEdits(original: Uint8Array, edits: CellEdit[]): Promise<EditResult> {
-  if (edits.length === 0) return { bytes: original, changed: [], recalculated: [], kept: [] };
+  if (edits.length === 0) return { bytes: original, changed: [], recalculated: [], kept: [], stale: [] };
   const book = await openBook(original);
   const sheets = new Map<string, SheetXml>(); // zip 경로 -> 고치는 중인 시트
   const sheetAt = async (name: string): Promise<{ path: string; sheet: SheetXml }> => {
@@ -162,7 +163,8 @@ export async function applyCellEdits(original: Uint8Array, edits: CellEdit[]): P
     const { sheet } = await sheetAt(name);
     saved.set(name, { results: formulaResults(sheet), filterRef: activeFilterRef(sheet) });
   }
-  const recalc = await recalculate(draft, book.names, saved);
+  const recalc = await recalculate(draft, book.names, saved, [...changed.values()]);
+  const stale = new Set(recalc.stale.map(key));
   for (const r of recalc.changed) {
     const { sheet } = await sheetAt(r.sheet);
     writeFormulaResult(sheet, r.cell, r.value);
@@ -174,7 +176,8 @@ export async function applyCellEdits(original: Uint8Array, edits: CellEdit[]): P
   return {
     bytes,
     changed: [...changed.values()],
-    recalculated: recalc.changed.map((r) => ({ sheet: r.sheet, cell: r.cell })),
+    recalculated: recalc.changed.map((r) => ({ sheet: r.sheet, cell: r.cell })).filter((a) => !stale.has(key(a))),
     kept: recalc.kept,
+    stale: recalc.stale,
   };
 }

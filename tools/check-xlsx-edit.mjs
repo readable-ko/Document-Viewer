@@ -97,6 +97,7 @@ for (const [i, name] of config.files.entries()) {
       changed: result.changed.length,
       recalculated: result.recalculated.length,
       kept: result.kept.length,
+      stale: result.stale.length,
       noopRecalculated: noop.recalculated.length,
       exceljsOk,
       editedValueOk,

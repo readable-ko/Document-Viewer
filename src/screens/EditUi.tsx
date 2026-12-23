@@ -21,7 +21,7 @@ export type EditorUi = {
   Summary: ComponentType; // 아래 띠 첫 줄(고친 수, 색 설명)
 };
 
-export const MARK_COLORS = { changed: '#2563eb', recalculated: '#ea580c', selected: '#16a34a' };
+export const MARK_COLORS = { changed: '#2563eb', recalculated: '#ea580c', stale: '#dc2626', selected: '#16a34a' };
 
 export function PickBanner({ label }: { label: string }) {
   return (
@@ -31,8 +31,13 @@ export function PickBanner({ label }: { label: string }) {
   );
 }
 
-export function Swatch({ color }: { color: string }) {
-  return <span className="mr-1 inline-block size-4 rounded-sm border-[3px] align-[-2px]" style={{ borderColor: color }} />;
+export function Swatch({ color, dashed = false }: { color: string; dashed?: boolean }) {
+  return (
+    <span
+      className="mr-1 inline-block size-4 rounded-sm border-[3px] align-[-2px]"
+      style={{ borderColor: color, borderStyle: dashed ? 'dashed' : 'solid' }}
+    />
+  );
 }
 
 // 아래 띠: 안내, 고친 수, 되돌리기, 저장해서 보내기

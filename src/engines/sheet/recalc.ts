@@ -6,9 +6,10 @@ import type { Model } from '@ironcalc/wasm';
 import {
   addressOf, areaOfToken, identOf, isFunctionName, rewriteFormula, usesRangesPlainly, WEEKDAY, type Area, type HostFunction, type RewriteEnv,
 } from './formula-rewrite.ts';
-import { decodeRange } from './grid.ts';
+import { decodeRange, encodeCol } from './grid.ts';
 import { formatDbNum, numberString } from './korean-number.ts';
 import type { XmlValue } from './sheet-xml.ts';
+import { findStale, type PlacedArea } from './stale.ts';
 
 // workbook.xml 의 정의된 이름. localSheetId 가 있으면 그 시트 안에서만 쓰는 이름이다
 export type DefinedName = { name: string; localSheetId?: number; ref: string };
@@ -18,6 +19,8 @@ export type RecalcResult = {
   changed: { sheet: string; cell: string; value: XmlValue }[];
   // 외부 링크, 휘발 함수, 계산 실패라서 저장된 값을 그대로 두는 수식 칸
   kept: { sheet: string; cell: string }[];
+  // 고친 값이 반영되지 않아 예전 값일 수 있는 수식 칸
+  stale: { sheet: string; cell: string }[];
 };
 
 // ExcelJS 가 읽어 주지 않아 시트 XML 에서 따로 읽은 것
@@ -28,6 +31,8 @@ export type SavedSheet = {
 
 // 열 때마다 값이 바뀌는 함수. 앱에서 계산하지 않고 엑셀이 열 때 다시 계산하게 둔다
 const VOLATILE = /\b(TODAY|NOW|RAND|RANDBETWEEN|RANDARRAY|OFFSET|INDIRECT|CELL|INFO)\s*\(/i;
+// 어느 칸을 읽는지 수식만 보고는 알 수 없는 함수
+const INDIRECT = /\b(OFFSET|INDIRECT)\s*\(/i;
 // [1]시트!A1 처럼 다른 통합문서를 가리키는 참조
 const EXTERNAL = /\[\d+\]/;
 // 한글판 엑셀에서 결과가 달라지는 함수(한글을 2바이트로 세거나 ₩ 를 붙인다)
@@ -56,11 +61,17 @@ type FormulaCell = {
 type HostCall = { index: number; row: number; name: HostFunction; option: string; output: string | undefined };
 
 // saved 의 열쇠는 소문자 시트 이름이다
-export async function recalculate(bytes: Uint8Array, names: DefinedName[], saved: Map<string, SavedSheet>): Promise<RecalcResult> {
+export async function recalculate(
+  bytes: Uint8Array,
+  names: DefinedName[],
+  saved: Map<string, SavedSheet>,
+  edited: { sheet: string; cell: string }[],
+): Promise<RecalcResult> {
   const { Model, getTokens } = await import('@ironcalc/wasm');
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(bytes.slice().buffer);
   const model = new Model('doc', 'en', 'UTC', 'en');
+  const probe = new Model('probe', 'en', 'UTC', 'en');
   try {
     model.pauseEvaluation();
     wb.worksheets.forEach((ws, i) => {
@@ -96,7 +107,7 @@ export async function recalculate(bytes: Uint8Array, names: DefinedName[], saved
     };
     for (const cell of cells) {
       const source = withAsciiNames(cell.formula.replace(/_xlfn\.|_xlws\./g, ''), names);
-      const usable = !EXTERNAL.test(source) && !VOLATILE.test(source) && !isArrayFormula(wb.worksheets[cell.index], cell) &&
+      const usable = !EXTERNAL.test(source) && !VOLATILE.test(source) && arrayRefOf(wb.worksheets[cell.index], cell) === undefined &&
         isSupported(source);
       const rewritten = usable ? rewriteFormula(source, envFor(cell)) : undefined;
       if (rewritten === undefined) keep(cell);
@@ -109,15 +120,47 @@ export async function recalculate(bytes: Uint8Array, names: DefinedName[], saved
       const failed = cells.filter((c) => !c.kept && hasFailed(model, c));
       if (failed.length === 0) break;
       const roots = failed.filter((c) => {
-        const areas = areasOf(c);
-        return !failed.some((other) => areas.some((area) => contains(area, other)));
+        const areas = sourcesOf(c.formula, c);
+        return areas === 'unknown' || !failed.some((other) => areas.some((area) => contains(area, other)));
       });
       // 원인이 하나도 없으면 서로 물린 순환 참조다
       (roots.length > 0 ? roots : failed).forEach(keep);
       evaluateWithHosts(model, hosts);
     }
 
-    return collect(model, cells);
+    const nodes = cells.map((cell) => ({
+      cell,
+      kept: cell.kept,
+      output: outputOf(cell),
+      sources: sourcesOf(cell.formula, cell),
+    }));
+    const stale = findStale(nodes, edited.map((e) => placed(areaOfRef(e.cell), e.sheet)));
+    return { ...collect(model, cells), stale: [...stale].flatMap(({ cell, output }) => cellsIn(output, cell.sheet)) };
+
+    function outputOf(cell: FormulaCell): PlacedArea {
+      return placed(areaOfRef(arrayRefOf(wb.worksheets[cell.index], cell) ?? cell.address), cell.sheet);
+    }
+
+    // 수식이 읽는 칸. 정의된 이름은 가리키는 곳까지 따라간다
+    function sourcesOf(formula: string, at: { index: number; sheet: string }, depth = 0): PlacedArea[] | 'unknown' {
+      if (depth > 5 || INDIRECT.test(formula)) return 'unknown';
+      const tokens = tokenize(withAsciiNames(formula.replace(/_xlfn\.|_xlws\./g, ''), names));
+      const areas: PlacedArea[] = [];
+      for (const [i, t] of tokens.entries()) {
+        if (t.token === 'Colon' || t.token === 'Spill') return 'unknown';
+        if (typeof t.token === 'object' && ('Illegal' in t.token || 'StructuredReference' in t.token)) return 'unknown';
+        const area = areaOfToken(t);
+        if (area) areas.push(placed(area, area.sheet ?? at.sheet));
+        const ident = identOf(t);
+        if (ident === undefined || isFunctionName(tokens, i) || ident === 'TRUE' || ident === 'FALSE') continue;
+        const named = names.filter((n, k) => (isAscii(n.name) ? n.name : aliasOf(k)).toUpperCase() === ident);
+        const name = named.find((n) => n.localSheetId === at.index) ?? named.find((n) => n.localSheetId === undefined);
+        const inner = name ? sourcesOf(name.ref, at, depth + 1) : 'unknown';
+        if (inner === 'unknown') return 'unknown';
+        areas.push(...inner);
+      }
+      return areas;
+    }
 
     // 모르는 함수나 이름이 IFERROR 안에 있으면 틀린 값이 조용히 나온다. 그래서 계산하기 전에 거른다
     function isSupported(source: string): boolean {
@@ -132,7 +175,6 @@ export async function recalculate(bytes: Uint8Array, names: DefinedName[], saved
     }
 
     function functionProbe(): (name: string) => boolean {
-      const probe = new Model('probe', 'en', 'UTC', 'en');
       const seen = new Map<string, boolean>();
       return (name) => {
         let ok = seen.get(name);
@@ -143,13 +185,6 @@ export async function recalculate(bytes: Uint8Array, names: DefinedName[], saved
         }
         return ok;
       };
-    }
-
-    function areasOf(cell: FormulaCell): (Area & { sheet: string })[] {
-      return tokenize(cell.formula).flatMap((t) => {
-        const area = areaOfToken(t);
-        return area ? [{ ...area, sheet: (area.sheet ?? cell.sheet).toLowerCase() }] : [];
-      });
     }
 
     // 도우미 칸은 쓰는 행 아래, 맨 오른쪽 열에 둔다
@@ -178,10 +213,26 @@ export async function recalculate(bytes: Uint8Array, names: DefinedName[], saved
     }
   } finally {
     model.free();
+    probe.free();
   }
 }
 
-function contains(area: Area & { sheet: string }, { sheet, row, col }: FormulaCell): boolean {
+const placed = (area: Area, sheet: string): PlacedArea => ({ ...area, sheet: sheet.toLowerCase() });
+
+function areaOfRef(ref: string): Area {
+  const { s, e } = decodeRange(ref);
+  return { sheet: null, top: s.r + 1, left: s.c + 1, bottom: e.r + 1, right: e.c + 1 };
+}
+
+function cellsIn(area: Area, sheet: string): { sheet: string; cell: string }[] {
+  const cells: { sheet: string; cell: string }[] = [];
+  for (let r = area.top; r <= area.bottom; r++) {
+    for (let c = area.left; c <= area.right; c++) cells.push({ sheet, cell: `${encodeCol(c - 1)}${r}` });
+  }
+  return cells;
+}
+
+function contains(area: PlacedArea, { sheet, row, col }: FormulaCell): boolean {
   return area.sheet === sheet.toLowerCase() && row >= area.top && row <= area.bottom && col >= area.left && col <= area.right;
 }
 
@@ -261,8 +312,8 @@ function koreanText(value: number, format: string): string {
   return formatDbNum(value, code) ?? String(XLSX.SSF.format(code, value));
 }
 
-function collect(model: Model, cells: FormulaCell[]): RecalcResult {
-  const result: RecalcResult = { changed: [], kept: [] };
+function collect(model: Model, cells: FormulaCell[]): Pick<RecalcResult, 'changed' | 'kept'> {
+  const result: Pick<RecalcResult, 'changed' | 'kept'> = { changed: [], kept: [] };
   for (const cell of cells) {
     const at = { sheet: cell.sheet, cell: cell.address };
     if (cell.kept) {
@@ -299,9 +350,11 @@ function formulaOf(cell: ExcelJS.Cell): string | undefined {
   return cell.type === ExcelJS.ValueType.Formula ? cell.formula || undefined : undefined;
 }
 
-function isArrayFormula(ws: ExcelJS.Worksheet, { row, col }: FormulaCell): boolean {
+// 배열 수식이면 결과가 놓이는 범위
+function arrayRefOf(ws: ExcelJS.Worksheet, { row, col, address }: FormulaCell): string | undefined {
   const value = ws.getCell(row, col).value;
-  return typeof value === 'object' && value !== null && 'shareType' in value && value.shareType === 'array';
+  if (typeof value !== 'object' || value === null || !('shareType' in value) || value.shareType !== 'array') return undefined;
+  return 'ref' in value && typeof value.ref === 'string' ? value.ref : address;
 }
 
 // 수식이 아닌 칸의 값을 IronCalc 입력으로. 앞에 ' 를 붙이면 숫자나 수식처럼 보여도 글자로 받는다

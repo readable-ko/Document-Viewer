@@ -377,3 +377,40 @@ test('앱이 못 하는 계산은 IFERROR 로 감싸도 저장된 값을 그대�
   // 진짜 오류는 엑셀처럼 바꾼다
   assert.equal(await calculate('IFERROR(B1/0,"-")'), '-');
 });
+
+// A1, A2 를 읽는 수식들을 넣고 A1 을 고친 뒤, 예전 값일 수 있다고 알린 칸을 돌려준다
+async function staleAfterEdit(formulas: Record<string, string>, prepare?: (wb: ExcelJS.Workbook) => void): Promise<string[]> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('S');
+  ws.getCell('A1').value = 1;
+  ws.getCell('A2').value = 2;
+  for (const [cell, formula] of Object.entries(formulas)) ws.getCell(cell).value = { formula, result: 7 };
+  prepare?.(wb);
+  const original = new Uint8Array(await wb.xlsx.writeBuffer());
+  const result = await applyCellEdits(original, [{ at: { sheet: 'S', cell: 'A1' }, input: { kind: 'number', value: 5 } }]);
+  assert.ok(!result.recalculated.some((a) => result.stale.some((b) => b.cell === a.cell)));
+  return result.stale.map((a) => a.cell).sort();
+}
+
+test('고친 칸을 읽는데 계산하지 못한 칸과 그 값을 쓰는 칸을 예전 값으로 알린다', async () => {
+  // C1 은 못 계산하고 D1 은 그 예전 값으로 계산된다. E1 은 맞게 계산된다
+  assert.deepEqual(await staleAfterEdit({ C1: 'AGGREGATE(9,6,A1:A2)', D1: 'C1*1.1', E1: 'A1+A2' }), ['C1', 'D1']);
+  // 고친 칸이 중간 수식을 거쳐 들어와도 찾는다
+  assert.deepEqual(await staleAfterEdit({ B1: 'A1*2', C1: 'AGGREGATE(9,6,B1:B1)' }), ['C1']);
+});
+
+test('고친 칸과 관계없는 칸은 계산하지 못해도 예전 값으로 알리지 않는다', async () => {
+  assert.deepEqual(await staleAfterEdit({ C1: 'AGGREGATE(9,6,A2:A2)', D1: 'TODAY()', E1: 'D1+A2' }), []);
+  assert.deepEqual(await staleAfterEdit({ D1: 'TODAY()+A1' }), ['D1']);
+});
+
+test('이름, INDIRECT, 배열 수식을 거친 예전 값도 알린다', async () => {
+  const addName = (wb: ExcelJS.Workbook) => wb.definedNames.add('S!$A$1:$A$2', '금액');
+  assert.deepEqual(await staleAfterEdit({ C1: 'AGGREGATE(9,6,금액)' }, addName), ['C1']);
+  assert.deepEqual(await staleAfterEdit({ C1: 'INDIRECT("A"&1)', D1: 'C1+1' }), ['C1', 'D1']);
+  const addArray = (wb: ExcelJS.Workbook) => {
+    wb.getWorksheet('S')!.getCell('C1').value = { formula: 'A1:A2*2', result: 2, shareType: 'array', ref: 'C1:C2' } as ExcelJS.CellFormulaValue;
+    wb.getWorksheet('S')!.getCell('C2').value = 4;
+  };
+  assert.deepEqual(await staleAfterEdit({ D1: 'C2+1' }, addArray), ['C1', 'C2', 'D1']);
+});
