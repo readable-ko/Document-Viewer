@@ -129,7 +129,7 @@ adb install -r android\app\build\outputs\apk\release\app-release.apk  # 정식 A
 | --- | --- |
 | 앱 id | `io.github.readable_ko.docviewer` |
 | 홈 화면 이름 | 문서 보기 |
-| Play 스토어 제목 | 영광의 모든 문서 보기 |
+| Play 스토어 제목 | 영광의 문서 뷰어 - HWP, PDF, DOCX |
 | 스토어에 올리는 방법 | [docs/PLAY_STORE.md](docs/PLAY_STORE.md) |
 | 최소 안드로이드 버전 | 8.0(API 26) |
 
