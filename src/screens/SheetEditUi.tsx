@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { CellAddress, EditResult } from '@/engines/sheet/edit';
 import { EditTextarea } from './EditTextarea';
-import { EDIT_FORM, EditSheet, MARK_COLORS, Swatch, type EditorUi } from './EditUi';
+import { EditSheet, MARK_COLORS, Swatch, type EditorUi } from './EditUi';
 
 // 엑셀 칸 고치기 화면 조각들. 상태는 useSheetEditStore 에서 읽는다.
 
@@ -134,7 +134,7 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
         e.preventDefault();
         submit(text);
       }}
-      className={EDIT_FORM}
+      className="edit-form"
     >
       {title}
       <DialogDescription className="text-lg text-neutral-600">

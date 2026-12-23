@@ -76,6 +76,49 @@ img.metafile-failed {
   vertical-align: bottom;
 }
 
+/* 고치는 창 안쪽 폼. 화면이 모자라면 입력칸만 줄어들고 버튼은 늘 보인다 */
+.edit-form {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.edit-form > :not(textarea) {
+  flex-shrink: 0;
+}
+
+/* 가로 화면에서 자판이 뜨면 남는 높이가 120px쯤이다. 제목과 안내를 숨기고 입력칸과 버튼을 한 줄에 둔다 */
+@media (max-height: 260px) {
+  [data-slot='dialog-content']:has(> .edit-form) {
+    padding: 0.5rem;
+  }
+
+  .edit-form {
+    flex-flow: row wrap;
+    gap: 0.5rem;
+  }
+
+  .edit-form > [data-slot='dialog-title'],
+  .edit-form > [data-slot='dialog-description'] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .edit-form > textarea {
+    flex: 1 1 0;
+    max-height: 4rem;
+  }
+
+  .edit-form > [role='status'] {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: 'Noto Sans KR', '맑은 고딕', sans-serif;

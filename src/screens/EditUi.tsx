@@ -79,9 +79,6 @@ export function WorkingOverlay({ mode }: { mode: EditMode<unknown> }) {
   );
 }
 
-// 고치는 창 안쪽 폼. 화면이 모자라면 입력칸만 줄어들고 버튼은 늘 보인다
-export const EDIT_FORM = 'flex min-h-0 flex-col gap-4 *:shrink-0 [&>textarea]:shrink';
-
 // 아래에서 올라오는 창의 틀. 화면보다 길어지면 창 안에서 스크롤한다
 export function EditSheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
   return (

@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { ParaForEdit } from '@/engines/para-edit';
 import { EditTextarea } from './EditTextarea';
-import { EDIT_FORM, MARK_COLORS, Swatch } from './EditUi';
+import { MARK_COLORS, Swatch } from './EditUi';
 
 // 문단 고치기(한글, 워드)가 같이 쓰는 화면 조각들. EditSheet 안에 넣는다.
 
@@ -42,7 +42,7 @@ function ParaForm({ original, onSubmit, onCancel }: {
         e.preventDefault();
         finish(text);
       }}
-      className={EDIT_FORM}
+      className="edit-form"
     >
       {title}
       <DialogDescription className="text-lg text-neutral-600">글자를 고치고 바꾸기를 누르세요</DialogDescription>

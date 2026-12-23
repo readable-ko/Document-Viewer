@@ -21,6 +21,12 @@ test('글자 칸의 번호는 글자로 둔다', () => {
   assert.deepEqual(parseCellText('1234567890123456', { kind: 'text', value: '계좌' }), { kind: 'text', value: '1234567890123456' });
 });
 
+test('끝에 새로 붙은 줄바꿈만 뗀다', () => {
+  assert.deepEqual(parseCellText('자재\n', { kind: 'empty' }), { kind: 'text', value: '자재' });
+  assert.deepEqual(parseCellText('첫 줄\n둘째 줄\n\n', { kind: 'text', value: '첫 줄' }), { kind: 'text', value: '첫 줄\n둘째 줄' });
+  assert.deepEqual(parseCellText('새 글\n', { kind: 'text', value: '옛 글\n' }), { kind: 'text', value: '새 글\n' });
+});
+
 test('빈 칸은 숫자처럼 보이면 숫자, 아니면 글자로 넣는다', () => {
   const empty = { kind: 'empty' } as const;
   assert.deepEqual(parseCellText('12', empty), { kind: 'number', value: 12 });
