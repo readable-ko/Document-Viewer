@@ -1,5 +1,6 @@
 // 파일 형식은 확장자나 MIME이 아니라 파일 앞부분 시그니처와 내부 구조로 판별한다.
 // 안드로이드 앱들이 HWP 등에 MIME을 제각각 붙여 보내기 때문이다.
+import { cfbRootNames } from '../engines/cfb.ts';
 
 export type DocFormat = 'hwp' | 'hwpx' | 'pdf' | 'docx' | 'doc' | 'xlsx' | 'xls' | 'pptx' | 'ppt';
 
@@ -7,28 +8,48 @@ const startsWith = (bytes: Uint8Array, sig: number[]) => sig.every((b, i) => byt
 
 // latin1로 풀면 바이트가 그대로 한 글자씩 대응해서 ASCII 이름 검색에 쓸 수 있다
 const asLatin1 = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes);
-const utf16le = (s: string) => [...s].map((c) => `${c}\0`).join('');
 
-function detectZip(text: string): DocFormat | null {
+// zip 맨 끝의 목록(central directory)에 적힌 파일 이름들. 목록을 찾지 못하면 빈 배열이다.
+// 파일 전체에서 이름을 찾으면 안 된다. PPT 안의 표와 차트는 엑셀 파일을 통째로 품고 있어서 엑셀로 보인다
+function zipEntryNames(bytes: Uint8Array): string[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = bytes.length - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) return [];
+  const names: string[] = [];
+  let at = end - view.getUint32(end + 12, true); // 목록은 끝 표시 바로 앞에 있다
+  while (at >= 0 && at + 46 <= end && view.getUint32(at, true) === 0x02014b50) {
+    const nameLength = view.getUint16(at + 28, true);
+    names.push(asLatin1(bytes.subarray(at + 46, at + 46 + nameLength)));
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return names;
+}
+
+function detectZip(bytes: Uint8Array): DocFormat | null {
+  const names = zipEntryNames(bytes);
   // 본문 이름이 word/document2.xml 인 파일도 있다
-  if (/word\/document\d*\.xml/.test(text)) return 'docx';
-  if (text.includes('xl/workbook.xml')) return 'xlsx';
-  if (text.includes('ppt/presentation.xml')) return 'pptx';
-  if (text.includes('application/hwp+zip') || text.includes('Contents/section0.xml')) return 'hwpx';
+  if (names.some((n) => /^\/?word\/document\d*\.xml$/.test(n))) return 'docx';
+  if (names.some((n) => /^\/?xl\/workbook\.xml$/.test(n))) return 'xlsx';
+  if (names.some((n) => /^\/?ppt\/presentation\.xml$/.test(n))) return 'pptx';
+  // hwpx 는 압축하지 않은 mimetype 을 맨 앞에 둔다
+  if (names.includes('Contents/section0.xml') || asLatin1(bytes.subarray(0, 128)).includes('application/hwp+zip')) return 'hwpx';
   return null;
 }
 
-function detectOle(text: string): DocFormat | null {
-  if (text.includes('HWP Document File')) return 'hwp';
-  if (text.includes(utf16le('Workbook')) || text.includes(utf16le('Book'))) return 'xls';
-  if (text.includes(utf16le('WordDocument'))) return 'doc';
-  if (text.includes(utf16le('PowerPoint Document'))) return 'ppt';
+function detectOle(bytes: Uint8Array): DocFormat | null {
+  if (asLatin1(bytes).includes('HWP Document File')) return 'hwp';
+  // 안에 든 문서의 스트림은 하위 폴더에 있다. 맨 위에 있는 이름만 본다
+  const names = cfbRootNames(bytes);
+  if (names.includes('Workbook') || names.includes('Book')) return 'xls';
+  if (names.includes('WordDocument')) return 'doc';
+  if (names.includes('PowerPoint Document')) return 'ppt';
   return null;
 }
 
 export function detectFormat(bytes: Uint8Array): DocFormat | null {
   if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46])) return 'pdf';
-  if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return detectZip(asLatin1(bytes));
-  if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0])) return detectOle(asLatin1(bytes));
+  if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return detectZip(bytes);
+  if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0])) return detectOle(bytes);
   return null;
 }

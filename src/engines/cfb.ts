@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 
 type CfbEntry = { name: string; content: Uint8Array | number[] };
 type CfbApi = {
-  read: (data: Uint8Array, opts: { type: 'array' }) => unknown;
+  read: (data: Uint8Array, opts: { type: 'array' }) => { FullPaths: string[] }; // "Root Entry/Workbook" 모양
   find: (cfb: unknown, path: string) => CfbEntry | null;
 };
 const CFB = XLSX.CFB as CfbApi;
@@ -18,4 +18,16 @@ export function readCfbStream(bytes: Uint8Array, ...names: string[]): Uint8Array
     if (entry) return entry.content instanceof Uint8Array ? entry.content : Uint8Array.from(entry.content);
   }
   return null;
+}
+
+// 맨 위 폴더에 있는 이름들. 안에 든 문서의 스트림은 하위 폴더라서 들어가지 않는다. 깨진 파일이면 빈 배열이다
+export function cfbRootNames(bytes: Uint8Array): string[] {
+  try {
+    return CFB.read(bytes, { type: 'array' }).FullPaths
+      .map((path) => path.split('/'))
+      .filter((parts) => parts.length === 2)
+      .map((parts) => parts[1]);
+  } catch {
+    return [];
+  }
 }
