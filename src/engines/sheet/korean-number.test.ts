@@ -12,8 +12,14 @@ test('만 단위가 비어 있으면 건너뛴다', () => {
   assert.equal(formatDbNum(100000005, '[DBNum4]General'), '일억오');
 });
 
-test('천 단위 구분 쉼표가 있어도 한 숫자로 읽는다', () => {
-  assert.equal(formatDbNum(1234567, '[DBNum4]#,##0'), '일백이십삼만사천오백육십칠');
+test('자릿수를 정한 형식은 엑셀처럼 한 자리씩 읽는다', () => {
+  assert.equal(formatDbNum(1500000, '[DBNum4]#,##0'), '일,오영영,영영영');
+  assert.equal(formatDbNum(10010, '[DBNum4]0'), '일영영일영');
+});
+
+test('일반 형식은 큰 수와 소수도 읽는다', () => {
+  assert.equal(formatDbNum(12345678901234, '[DBNum4]General'), '일십이조삼천사백오십육억칠천팔백구십만일천이백삼십사');
+  assert.equal(formatDbNum(1500.05, '[DBNum4]General'), '일천오백.영오');
 });
 
 test('DBNum이 없는 형식과 숫자가 아닌 값은 건드리지 않는다', () => {

@@ -1,7 +1,8 @@
 import { applyDocxEdits, readParagraph, type DocxParaRef, type DocxTarget } from '@/engines/docx-edit';
 import { readyHwp } from '@/engines/hwp';
 import { applyHwpEdits, hitParagraph, type HwpEdit } from '@/engines/hwp-edit';
-import { applyCellEdits, readCellForEdit, type CellAddress, type CellForEdit } from '@/engines/sheet/edit';
+import { readyCalc } from '@/engines/sheet/calc-ready';
+import { applyCellEdits, readCellForEdit, type CellAddress, type CellEdit, type CellForEdit } from '@/engines/sheet/edit';
 import type { DocFormat } from '@/formats/detect';
 import { createEditStore, type EditCore } from './edit-store';
 import { useDocStore } from './store';
@@ -14,7 +15,10 @@ export const useSheetEditStore = createEditStore({
   extension: 'xlsx',
   mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   read: async (bytes, at: CellAddress): Promise<CellTarget> => ({ at, cell: await readCellForEdit(bytes, at) }),
-  apply: applyCellEdits,
+  apply: async (original, edits: CellEdit[]) => {
+    await readyCalc();
+    return applyCellEdits(original, edits);
+  },
 });
 
 // 누른 자리. 쪽 번호와 그 쪽 안 좌표(rhwp 쪽 px)

@@ -37,7 +37,7 @@
 | 상태 | Zustand. 최근 문서는 IndexedDB(idb-keyval)에 저장합니다 |
 | 글꼴 | Noto Sans KR, Noto Serif KR. 안드로이드에 없는 맑은 고딕, 굴림 등은 Noto로, 한글 수식은 STIX Two Math로 바꿔 그립니다 |
 | 네이티브 코드 | 다른 앱이 넘긴 파일을 받고, 고친 사본을 공유 창으로 보내는 플러그인 하나(`IncomingFilePlugin.java`) |
-| 엑셀 수식 계산 | [fast-formula-parser](https://github.com/LesterLyu/fast-formula-parser) 1.0.19. 칸을 고칠 때만 불러옵니다 |
+| 엑셀 수식 계산 | [IronCalc](https://github.com/ironcalc/IronCalc) 0.9.1. 칸을 고칠 때만 불러옵니다 |
 
 ## 폴더 구조
 

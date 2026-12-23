@@ -15,4 +15,7 @@ rmSync(licenses, { recursive: true, force: true });
 for (const pkg of ['@fontsource/noto-sans-kr', '@fontsource/noto-serif-kr', '@fontsource/stix-two-math', '@rhwp/core']) {
   cpSync(new URL(`node_modules/${pkg}/LICENSE`, root), new URL(`${pkg.split('/').join('-')}.txt`, licenses));
 }
+for (const file of ['LICENSE-MIT', 'THIRD-PARTY-NOTICES.md']) {
+  cpSync(new URL(`node_modules/@ironcalc/wasm/${file}`, root), new URL(`@ironcalc-wasm-${file.replace(/\.md$/, '')}.txt`, licenses));
+}
 console.log('라이선스 복사 완료');

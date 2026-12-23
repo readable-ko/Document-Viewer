@@ -1,11 +1,15 @@
 // 실행: node --test src/**/*.test.ts
 // 시험용 xlsx 는 ExcelJS 로 코드 안에서 만든다. 거래처 문서는 쓰지 않는다.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
+import { initSync } from '@ironcalc/wasm';
 import { applyCellEdits, readCellForEdit, withFullCalcOnLoad, type CellEdit } from './edit.ts';
+
+initSync({ module: readFileSync(new URL('../../../node_modules/@ironcalc/wasm/wasm_bg.wasm', import.meta.url)) });
 
 const QUOTE = '견적 서'; // 띄어쓰기가 있어 수식에서 따옴표로 감싸는 시트 이름
 const PRICES = '단가표';
@@ -338,4 +342,38 @@ test('순환 참조는 저장된 값을 그대로 둔다', async () => {
 
 test('숫자가 아닌 값은 거부한다', async () => {
   await assert.rejects(applyCellEdits(await sample(), [num('C2', Number.NaN)]), /숫자/);
+});
+
+// A1:A4 에 값을 넣고 수식 하나를 계산시킨다. 계산하지 않고 저장된 값을 두면 undefined
+async function calculate(formula: string): Promise<unknown> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('S');
+  ['가', '나', '가'].forEach((v, i) => (ws.getCell(i + 1, 1).value = v));
+  [1500000, 2, 3, 4].forEach((v, i) => (ws.getCell(i + 1, 2).value = v));
+  ws.getCell('D1').value = { formula, result: '저장된 값' };
+  const original = new Uint8Array(await wb.xlsx.writeBuffer());
+  const result = await applyCellEdits(original, [{ at: { sheet: 'S', cell: 'C1' }, input: { kind: 'number', value: 1 } }]);
+  return result.kept.length > 0 ? undefined : (await readBack(result.bytes)).getWorksheet('S')!.getCell('D1').result;
+}
+
+// 답은 모두 한국어판 Excel 이 계산한 값이다
+test('한국 견적서에서 쓰는 금액과 날짜 표기를 엑셀처럼 계산한다', async () => {
+  assert.equal(await calculate('"일금 "&NUMBERSTRING(B1,1)&"원정"'), '일금 일백오십만원정');
+  assert.equal(await calculate('TEXT(B1,"[DBNum4]")'), '일백오십만');
+  assert.equal(await calculate('TEXT(B1,"#,##0원")'), '1,500,000원');
+  assert.equal(await calculate('TEXT(46000,"aaa")'), '화');
+});
+
+test('조건에 맞지 않는 칸을 셀 때 빈 칸도 센다', async () => {
+  assert.equal(await calculate('COUNTIF(A1:A4,"<>가")'), 2);
+  assert.equal(await calculate('SUMIF(A1:A4,"<>"&A1,B1:B4)'), 6);
+  assert.equal(await calculate('SUMIF(A1:A4,"가",B1)'), 1500003);
+});
+
+test('앱이 못 하는 계산은 IFERROR 로 감싸도 저장된 값을 그대로 둔다', async () => {
+  assert.equal(await calculate('IFERROR(LENB(A1),0)'), undefined);
+  assert.equal(await calculate('IFERROR(SUMPRODUCT(ROUND(B1:B4,0)),0)'), undefined);
+  assert.equal(await calculate('SUMPRODUCT(ISNUMBER(B1:B4)*1)'), undefined);
+  // 진짜 오류는 엑셀처럼 바꾼다
+  assert.equal(await calculate('IFERROR(B1/0,"-")'), '-');
 });

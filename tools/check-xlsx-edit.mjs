@@ -7,7 +7,10 @@ import { join } from 'node:path';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
+import { initSync } from '@ironcalc/wasm';
 import { applyCellEdits } from '../src/engines/sheet/edit.ts';
+
+initSync({ module: readFileSync(new URL('../node_modules/@ironcalc/wasm/wasm_bg.wasm', import.meta.url)) });
 
 const outIndex = process.argv.indexOf('--out');
 const outDir = outIndex > 0 ? process.argv[outIndex + 1] : undefined;

@@ -47,5 +47,5 @@ export default defineConfig({
   resolve: { alias: { '@': resolve(import.meta.dirname, 'src') } },
   server: { port: 5178, strictPort: true },
   // 늦게 불러오는 변환기도 미리 묶어 둔다. 안 그러면 처음 쓸 때 개발 서버가 다시 묶으며 불러오기가 실패한다.
-  optimizeDeps: { include: ['emf-converter', 'fast-formula-parser'] },
+  optimizeDeps: { include: ['emf-converter', '@ironcalc/wasm'] },
 });
