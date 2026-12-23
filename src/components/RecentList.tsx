@@ -30,16 +30,17 @@ export function RecentList({ items, onOpen, onRemove }: {
             <span className="min-w-0 flex-1">
               <span className="line-clamp-2 text-lg leading-snug break-all">{item.name}</span>
               <span className="mt-1 block text-base text-neutral-500">{dateFormat.format(item.openedAt)}</span>
+              {item.draft && <span className="mt-1 block text-base font-semibold text-orange-700">고치던 내용이 있어요</span>}
             </span>
           </button>
-          <RemoveButton name={item.name} onConfirm={() => onRemove(item.id)} />
+          <RemoveButton name={item.name} hasDraft={!!item.draft} onConfirm={() => onRemove(item.id)} />
         </li>
       ))}
     </ul>
   );
 }
 
-function RemoveButton({ name, onConfirm }: { name: string; onConfirm: () => void }) {
+function RemoveButton({ name, hasDraft, onConfirm }: { name: string; hasDraft: boolean; onConfirm: () => void }) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
@@ -53,6 +54,7 @@ function RemoveButton({ name, onConfirm }: { name: string; onConfirm: () => void
           <AlertDialogDescription className="text-lg break-all">
             {name}
             <br />
+            {hasDraft && '고치던 내용도 함께 없어져요. '}
             앱에 저장해 둔 사본만 지워요. 카카오톡이나 내 파일에 있는 원래 파일은 그대로 있어요.
           </AlertDialogDescription>
         </AlertDialogHeader>

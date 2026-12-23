@@ -28,7 +28,7 @@ type Session = {
   docId: string;
   name: string;
   original: Uint8Array; // 고치기는 항상 이 원본에서 다시 시작한다
-  keepCopy: boolean; // 저장한 사본을 최근 문서에 넣을지. 개발용 샘플은 넣지 않는다
+  keepCopy: boolean; // 저장한 사본과 고치다 만 내용을 최근 문서에 남길지. 개발용 샘플은 남기지 않는다
 };
 
 // 형식과 상관없이 뷰어, 아래 띠, 나가기 창, 뒤로 버튼이 쓰는 부분
@@ -65,6 +65,11 @@ export const hasUnsavedEdits = (s: Pick<EditCore, 'edits' | 'savedEdits'>) =>
 // 화면에 그릴 바이트. 고친 것이 있으면 마지막 결과다
 export const currentBytes = (s: Pick<EditCore, 'session' | 'result'>) => s.result?.bytes ?? s.session?.original;
 
+// 고치다 만 내용은 바꿀 때마다 최근 문서에 보관한다. 다른 문서가 열리거나 앱이 꺼져도 다시 열면 이어진다.
+// 계산하는 동안 다른 문서로 바뀌었을 수 있어서 지금 상태가 아니라 넘겨받은 session 에 보관한다
+const keepDraft = (session: Session, edits: readonly unknown[]) =>
+  session.keepCopy ? useDocStore.getState().keepDraft(session.docId, edits.length > 0 ? edits : null) : Promise.resolve();
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function createEditStore<Place, Target, Edit, Result extends EditResult>(
@@ -98,6 +103,16 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
         setState({
           ...idle,
           session: { docId: doc.id, name: doc.name, original: doc.bytes, keepCopy: doc.source !== 'sample' },
+        });
+        // 같은 형식의 같은 원본에서 이 스토어가 보관한 목록이다
+        const edits = doc.draft as Edit[] | undefined;
+        if (!edits) return;
+        void run('고치던 내용을 불러오는 중…', async (session) => {
+          try {
+            return { edits, result: await spec.apply(session.original, edits), notice: '지난번에 고치던 내용을 이어서 열었어요' };
+          } catch (e) {
+            return { notice: `고치던 내용을 불러오지 못했어요: ${message(e)}` };
+          }
         });
       },
 
@@ -134,20 +149,22 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
         const { mode, edits } = getState();
         if (mode.kind !== 'target') return;
         const next = [...edits, edit];
-        await run('바꾸는 중…', async (session) => ({
-          edits: next,
-          result: await spec.apply(session.original, next),
-        }));
+        await run('바꾸는 중…', async (session) => {
+          const result = await spec.apply(session.original, next);
+          await keepDraft(session, next);
+          return { edits: next, result };
+        });
       },
 
       async undo() {
         const { edits } = getState();
         if (edits.length === 0) return;
         const next = edits.slice(0, -1);
-        await run('되돌리는 중…', async (session) => ({
-          edits: next,
-          result: next.length ? await spec.apply(session.original, next) : null,
-        }));
+        await run('되돌리는 중…', async (session) => {
+          const result = next.length ? await spec.apply(session.original, next) : null;
+          await keepDraft(session, next);
+          return { edits: next, result };
+        });
       },
 
       async saveAndShare() {
@@ -157,6 +174,7 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
           const name = copyName(session.name, spec.extension);
           if (session.keepCopy) await useDocStore.getState().addRecentCopy({ name, bytes: result.bytes });
           await shareDocument(name, result.bytes, spec.mime);
+          await keepDraft(session, []);
           return { savedEdits: edits, notice: `저장했어요: ${name}` };
         });
       },
@@ -179,6 +197,8 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
       },
 
       leave() {
+        const { session, edits } = getState();
+        if (session && edits.length > 0) void keepDraft(session, []);
         setState({ mode: { kind: 'off' } });
         useDocStore.getState().closeDocument();
       },

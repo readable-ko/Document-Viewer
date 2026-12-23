@@ -1,11 +1,11 @@
 import { create } from 'zustand';
-import { contentId, indexedDbRecentStore, type RecentMeta } from './recents';
+import { contentId, indexedDbRecentStore, type Draft, type RecentMeta } from './recents';
 import { detectFormat, type DocFormat } from '@/formats/detect';
 
 // 문서가 어디서 왔는지. 개발용 샘플은 거래처 문서라 브라우저에 사본을 남기지 않는다.
 export type DocSource = 'picker' | 'recent' | 'sample' | 'intent';
 
-export type OpenDoc = { id: string; name: string; format: DocFormat | null; bytes: Uint8Array; source: DocSource };
+export type OpenDoc = { id: string; name: string; format: DocFormat | null; bytes: Uint8Array; source: DocSource; draft?: Draft };
 
 type DocState = {
   doc: OpenDoc | null;
@@ -18,6 +18,8 @@ type DocState = {
   closeDocument: () => void;
   // 고친 사본을 열지 않고 최근 문서에만 넣는다
   addRecentCopy: (input: { name: string; bytes: Uint8Array }) => Promise<void>;
+  // 고치다 만 내용을 보관한다. null 이면 지운다
+  keepDraft: (id: string, draft: Draft | null) => Promise<void>;
   loadRecents: () => Promise<void>;
   removeRecent: (id: string) => Promise<void>;
 };
@@ -34,7 +36,8 @@ export const useDocStore = create<DocState>()((setState, getState) => ({
   async openDocument({ name, bytes, source }) {
     const id = await contentId(bytes);
     const format = detectFormat(bytes);
-    setState({ doc: { id, name, format, bytes, source }, notice: null });
+    const draft = await recentStore.list().then((list) => list.find((m) => m.id === id)?.draft, () => undefined);
+    setState({ doc: { id, name, format, bytes, source, draft }, notice: null });
     // 뒤로 가기(안드로이드 뒤로 버튼 포함)로 첫 화면에 돌아오게 한다
     if (history.state?.screen !== 'viewer') history.pushState(VIEWER_STATE, '');
     if (source === 'sample') return;
@@ -66,6 +69,15 @@ export const useDocStore = create<DocState>()((setState, getState) => ({
     const id = await contentId(bytes);
     await recentStore.put({ id, name, format: detectFormat(bytes), size: bytes.byteLength, openedAt: Date.now() }, bytes);
     await getState().loadRecents();
+  },
+
+  async keepDraft(id, draft) {
+    try {
+      await recentStore.setDraft(id, draft);
+      await getState().loadRecents();
+    } catch (e) {
+      console.warn('고치던 내용 보관 실패', e);
+    }
   },
 
   async loadRecents() {
