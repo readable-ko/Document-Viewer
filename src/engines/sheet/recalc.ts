@@ -2,7 +2,7 @@
 // 계산은 fast-formula-parser 가 한다. 첫 화면 번들에 넣지 않으려고 편집할 때만 불러온다.
 import ExcelJS from 'exceljs';
 import type FormulaParserType from 'fast-formula-parser';
-import type { CellRef, FormulaError, FormulaValue, RangeRef } from 'fast-formula-parser';
+import type { CellRef, FormulaError, FormulaValue, FunctionArg, RangeRef } from 'fast-formula-parser';
 import { decodeRange } from './grid.ts';
 import type { XmlValue } from './sheet-xml.ts';
 
@@ -22,6 +22,9 @@ type Parser = InstanceType<typeof FormulaParserType>;
 const VOLATILE = /\b(TODAY|NOW|RAND|RANDBETWEEN|OFFSET|INDIRECT|CELL|INFO)\s*\(/i;
 // [1]시트!A1 처럼 다른 통합문서를 가리키는 참조
 const EXTERNAL = /\[\d+\]/;
+
+// 계산기는 이 함수들에서 오류 칸을 빼고 계산한다. 엑셀은 오류를 그대로 돌려준다
+const ERROR_PASSING = ['SUM', 'AVERAGE', 'AVERAGEA', 'PRODUCT', 'SUMSQ', 'SUMPRODUCT'];
 
 // 계산 실패 표시. 이 칸은 저장된 값을 그대로 쓴다
 const KEPT = Symbol('kept');
@@ -129,7 +132,7 @@ export async function recalculate(
       outcome = KEPT;
     } else {
       inProgress.add(key);
-      const parser = (parsers[depth] ??= new FormulaParser(config));
+      const parser = (parsers[depth] ??= passErrors(new FormulaParser(config)));
       depth++;
       try {
         const source = withAsciiNames(formula.replace(/_xlfn\.|_xlws\./g, ''), names);
@@ -210,6 +213,18 @@ function withAsciiNames(formula: string, names: DefinedName[]): string {
       }, part);
     })
     .join('');
+}
+
+function passErrors(parser: Parser): Parser {
+  for (const name of ERROR_PASSING) {
+    const original = parser.functions[name];
+    parser.functions[name] = (...args) => firstError(args) ?? original(...args);
+  }
+  return parser;
+}
+
+function firstError(args: FunctionArg[]): FormulaError | undefined {
+  return args.flatMap(({ value }) => (Array.isArray(value) ? value.flat() : [value])).find(isError);
 }
 
 function isError(v: FormulaValue): v is FormulaError {

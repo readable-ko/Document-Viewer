@@ -18,8 +18,12 @@ declare module 'fast-formula-parser' {
     onVariable?: (name: string, sheet: string, position: Position) => CellRef | RangeRef | null;
   };
 
+  // 함수에 넘어오는 인자. 범위면 value 가 2차원 배열이다
+  export type FunctionArg = { value: FormulaValue };
+
   export default class FormulaParser {
     constructor(config?: ParserConfig);
+    functions: Record<string, (...args: FunctionArg[]) => FormulaValue>;
     parse(formula: string, position: Position, allowReturnArray?: boolean): FormulaValue;
     static FormulaError: typeof FormulaError;
     static MAX_ROW: number;

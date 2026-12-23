@@ -141,6 +141,19 @@ test('결과 타입이 바뀌면 t 속성도 바뀐다(글자, 오류)', async (
   assert.match(xml, /<c r="G5"[^>]* t="e"><f>[^<]*<\/f><v>#DIV\/0!<\/v><\/c>/);
 });
 
+test('숫자 칸을 글자로 바꾸면 곱한 금액과 합계가 오류가 되고, 숫자로 되돌리면 다시 계산된다', async () => {
+  const original = await sample();
+  const text = await applyCellEdits(original, [{ at: at('C2'), input: { kind: 'text', value: '별도' } }]);
+  const resultOf = async (bytes: Uint8Array, cell: string) =>
+    ((await readBack(bytes)).getWorksheet(QUOTE)!.getCell(cell).value as ExcelJS.CellFormulaValue).result;
+  // 엑셀처럼 D2 의 오류가 SUM(D2:D4) 과 그 뒤 계산까지 이어진다. 옛 합계가 남으면 안 된다
+  for (const cell of ['D2', 'E5', 'E6', 'E7']) assert.deepEqual(await resultOf(text.bytes, cell), { error: '#VALUE!' }, cell);
+  assert.deepEqual(text.kept, [at('E8')]);
+
+  const back = await applyCellEdits(text.bytes, [num('C2', 15)]);
+  assert.equal(await resultOf(back.bytes, 'E5'), 25500);
+});
+
 test('바꾸지 않은 파트는 바이트가 같고, 알 수 없는 파트와 정의된 이름도 남는다', async () => {
   const original = await sample();
   const result = await applyCellEdits(original, [num('C2', 15)]);

@@ -2,20 +2,27 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseCellText } from './cell-input.ts';
 
-test('숫자 칸은 쉼표를 빼고 숫자로 읽고, 숫자가 아니면 거부한다', () => {
-  const current = { kind: 'number', value: 1 } as const;
-  assert.deepEqual(parseCellText('1,500,000', current), { ok: true, input: { kind: 'number', value: 1500000 } });
-  assert.deepEqual(parseCellText(' -3.5 ', current), { ok: true, input: { kind: 'number', value: -3.5 } });
-  assert.deepEqual(parseCellText('', current), { ok: true, input: { kind: 'empty' } });
-  assert.deepEqual(parseCellText('천원', current), { ok: false, message: '숫자만 넣어 주세요' });
+test('숫자 칸은 쉼표를 빼고 숫자로 읽고, 숫자가 아니면 글자로 넣는다', () => {
+  const current = { kind: 'number', value: 1500 } as const;
+  assert.deepEqual(parseCellText('1,500,000', current), { kind: 'number', value: 1500000 });
+  assert.deepEqual(parseCellText(' -3.5 ', current), { kind: 'number', value: -3.5 });
+  assert.deepEqual(parseCellText('', current), { kind: 'empty' });
+  assert.deepEqual(parseCellText('별도', current), { kind: 'text', value: '별도' });
+  assert.deepEqual(parseCellText('1500원', current), { kind: 'text', value: '1500원' });
 });
 
-test('글자 칸은 숫자처럼 보여도 글자로 둔다', () => {
-  assert.deepEqual(parseCellText('001', { kind: 'text', value: 'A' }), { ok: true, input: { kind: 'text', value: '001' } });
+test('글자 칸에 숫자를 넣으면 숫자가 되어 합계에 들어간다', () => {
+  assert.deepEqual(parseCellText('1,500', { kind: 'text', value: '협의' }), { kind: 'number', value: 1500 });
+});
+
+test('글자 칸의 번호는 글자로 둔다', () => {
+  assert.deepEqual(parseCellText('001', { kind: 'text', value: 'A' }), { kind: 'text', value: '001' });
+  assert.deepEqual(parseCellText('1002', { kind: 'text', value: '1001' }), { kind: 'text', value: '1002' });
+  assert.deepEqual(parseCellText('1234567890123456', { kind: 'text', value: '계좌' }), { kind: 'text', value: '1234567890123456' });
 });
 
 test('빈 칸은 숫자처럼 보이면 숫자, 아니면 글자로 넣는다', () => {
   const empty = { kind: 'empty' } as const;
-  assert.deepEqual(parseCellText('12', empty), { ok: true, input: { kind: 'number', value: 12 } });
-  assert.deepEqual(parseCellText('볼트', empty), { ok: true, input: { kind: 'text', value: '볼트' } });
+  assert.deepEqual(parseCellText('12', empty), { kind: 'number', value: 12 });
+  assert.deepEqual(parseCellText('볼트', empty), { kind: 'text', value: '볼트' });
 });

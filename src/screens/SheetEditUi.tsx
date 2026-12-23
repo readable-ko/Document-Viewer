@@ -67,7 +67,6 @@ function CellDialog() {
 function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCancel: () => void }) {
   const apply = useSheetEditStore((s) => s.apply);
   const [text, setText] = useState(cell.editable ? inputText(cell.input) : '');
-  const [error, setError] = useState<string | null>(null);
 
   const title = (
     <DialogTitle className="text-xl font-semibold">
@@ -91,14 +90,12 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
     );
   }
 
+  const input = parseCellText(text, cell.input);
+  const numberToText = cell.input.kind === 'number' && input.kind === 'text';
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const parsed = parseCellText(text, cell.input);
-    if (!parsed.ok) {
-      setError(parsed.message);
-      return;
-    }
-    void apply({ at, input: parsed.input });
+    void apply({ at, input });
   };
 
   return (
@@ -112,13 +109,14 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
         autoFocus
         aria-label="새 값"
         value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setError(null);
-        }}
+        onChange={(e) => setText(e.target.value)}
         className="h-16 w-full rounded-xl border-2 border-neutral-400 px-4 text-2xl outline-none focus:border-blue-600"
       />
-      {error && <p className="text-lg text-red-600" role="alert">{error}</p>}
+      {numberToText && (
+        <p className="text-lg text-red-600" role="status">
+          숫자 칸에 글자를 넣어요. 이 칸을 쓰는 합계에서 빠지거나 오류가 나올 수 있어요.
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Button type="button" variant="outline" onClick={onCancel} className="h-14 text-xl">
           취소

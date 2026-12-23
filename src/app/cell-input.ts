@@ -1,15 +1,20 @@
 import type { CellInput } from '../engines/sheet/edit.ts';
 
-// 입력칸 글자를 칸 값으로 바꾼다. 원래 숫자 칸이면 숫자만 받는다.
-// 원래 글자 칸은 "001" 같은 번호가 1이 되지 않게 글자로 둔다. 빈 칸은 숫자처럼 보이면 숫자로 넣는다.
-export function parseCellText(text: string, current: CellInput): { ok: true; input: CellInput } | { ok: false; message: string } {
+// 입력칸 글자를 칸 값으로 바꾼다. 숫자로 읽히면 숫자, 아니면 글자로 넣는다.
+export function parseCellText(text: string, current: CellInput): CellInput {
   const trimmed = text.trim();
-  if (trimmed === '') return { ok: true, input: { kind: 'empty' } };
-  if (current.kind === 'text') return { ok: true, input: { kind: 'text', value: text } };
+  if (trimmed === '') return { kind: 'empty' };
   const number = toNumber(trimmed);
-  if (number !== undefined) return { ok: true, input: { kind: 'number', value: number } };
-  if (current.kind === 'number') return { ok: false, message: '숫자만 넣어 주세요' };
-  return { ok: true, input: { kind: 'text', value: text } };
+  if (number === undefined || (current.kind === 'text' && staysText(trimmed, current.value))) {
+    return { kind: 'text', value: text };
+  }
+  return { kind: 'number', value: number };
+}
+
+// 글자 칸에 숫자를 넣을 때 글자로 둘지 정한다. "협의"를 1500으로 바꾸면 숫자여야 합계에 들어간다.
+// 이미 번호를 글자로 적은 칸, "001"이나 16자리 이상인 번호는 숫자로 바꾸면 모양이 달라져서 글자로 둔다.
+function staysText(typed: string, current: string): boolean {
+  return toNumber(current.trim()) !== undefined || /^0\d/.test(typed) || typed.replace(/\D/g, '').length > 15;
 }
 
 // "1,500,000", "-3.5" 같은 글자 -> 숫자. 숫자가 아니면 undefined
