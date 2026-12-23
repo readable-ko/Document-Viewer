@@ -2,7 +2,8 @@
 // 계산은 fast-formula-parser 가 한다. 첫 화면 번들에 넣지 않으려고 편집할 때만 불러온다.
 import ExcelJS from 'exceljs';
 import type FormulaParserType from 'fast-formula-parser';
-import type { CellRef, FormulaError, FormulaValue, FunctionArg, RangeRef } from 'fast-formula-parser';
+import type { CellRef, FormulaError, FormulaValue, RangeRef } from 'fast-formula-parser';
+import { installExcelFunctions, isError, type SubtotalValues } from './excel-functions.ts';
 import { decodeRange } from './grid.ts';
 import type { XmlValue } from './sheet-xml.ts';
 
@@ -23,18 +24,21 @@ const VOLATILE = /\b(TODAY|NOW|RAND|RANDBETWEEN|OFFSET|INDIRECT|CELL|INFO)\s*\(/
 // [1]시트!A1 처럼 다른 통합문서를 가리키는 참조
 const EXTERNAL = /\[\d+\]/;
 
-// 계산기는 이 함수들에서 오류 칸을 빼고 계산한다. 엑셀은 오류를 그대로 돌려준다
-const ERROR_PASSING = ['SUM', 'AVERAGE', 'AVERAGEA', 'PRODUCT', 'SUMSQ', 'SUMPRODUCT'];
-
 // 계산 실패 표시. 이 칸은 저장된 값을 그대로 쓴다
 const KEPT = Symbol('kept');
 type Outcome = FormulaValue | typeof KEPT;
 
-// savedResult 는 수식 칸에 파일이 저장해 둔 결과다(시트 이름, 칸 주소). 없으면 null
+// ExcelJS 가 읽어 주지 않아 시트 XML 에서 따로 읽은 것
+export type SavedSheet = {
+  results: Map<string, XmlValue | null>; // 수식 칸 주소 -> 파일이 저장해 둔 결과
+  filterRef: string | undefined; // 조건이 걸린 자동 필터의 범위
+};
+
+// saved 의 열쇠는 소문자 시트 이름이다
 export async function recalculate(
   bytes: Uint8Array,
   names: DefinedName[],
-  savedResult: (sheet: string, cell: string) => XmlValue | null,
+  saved: Map<string, SavedSheet>,
 ): Promise<RecalcResult> {
   const { default: FormulaParser } = await import('fast-formula-parser');
   const wb = new ExcelJS.Workbook();
@@ -58,7 +62,7 @@ export async function recalculate(
   };
   // 파일에 저장된 수식 결과
   const cached = (ws: ExcelJS.Worksheet, cell: ExcelJS.Cell): FormulaValue => {
-    const v = savedResult(ws.name, cell.address);
+    const v = saved.get(ws.name.toLowerCase())?.results.get(cell.address);
     if (!v) return null;
     if (v.kind === 'error') return errorOf(v.value);
     return v.value;
@@ -88,6 +92,26 @@ export async function recalculate(
     if (formulaOf(cell) === undefined) return plain(cell.value);
     const outcome = evaluate(ws, cell);
     return outcome === KEPT ? cached(ws, cell) : outcome;
+  };
+
+  // 엑셀 규칙: 범위 안의 다른 SUBTOTAL 칸은 빼고 센다. 필터로 숨긴 행은 늘 빼고, 손으로 숨긴 행은 101~111 일 때만 뺀다
+  const subtotalValues: SubtotalValues = (ref, skipHiddenRows) => {
+    const ws = sheets.get(ref.sheet.toLowerCase());
+    if (!ws) throw errorOf('#REF!');
+    const { from, to } = 'from' in ref ? ref : { from: ref, to: ref };
+    const filterRef = saved.get(ws.name.toLowerCase())?.filterRef;
+    const filter = filterRef ? decodeRange(filterRef) : undefined;
+    const out: FormulaValue[] = [];
+    for (let r = from.row; r <= Math.min(to.row, ws.rowCount); r++) {
+      const filtered = filter !== undefined && r > filter.s.r + 1 && r <= filter.e.r + 1;
+      if (ws.findRow(r)?.hidden && (skipHiddenRows || filtered)) continue;
+      for (let c = from.col; c <= Math.min(to.col, ws.columnCount); c++) {
+        const cell = ws.findCell(r, c);
+        if (cell && /\b(SUBTOTAL|AGGREGATE)\s*\(/i.test(formulaOf(cell) ?? '')) continue;
+        out.push(valueAt(ws, r, c));
+      }
+    }
+    return out;
   };
 
   const config = {
@@ -132,7 +156,7 @@ export async function recalculate(
       outcome = KEPT;
     } else {
       inProgress.add(key);
-      const parser = (parsers[depth] ??= passErrors(new FormulaParser(config)));
+      const parser = (parsers[depth] ??= installExcelFunctions(new FormulaParser(config), errorOf, subtotalValues));
       depth++;
       try {
         const source = withAsciiNames(formula.replace(/_xlfn\.|_xlws\./g, ''), names);
@@ -213,22 +237,6 @@ function withAsciiNames(formula: string, names: DefinedName[]): string {
       }, part);
     })
     .join('');
-}
-
-function passErrors(parser: Parser): Parser {
-  for (const name of ERROR_PASSING) {
-    const original = parser.functions[name];
-    parser.functions[name] = (...args) => firstError(args) ?? original(...args);
-  }
-  return parser;
-}
-
-function firstError(args: FunctionArg[]): FormulaError | undefined {
-  return args.flatMap(({ value }) => (Array.isArray(value) ? value.flat() : [value])).find(isError);
-}
-
-function isError(v: FormulaValue): v is FormulaError {
-  return typeof v === 'object' && v !== null && !Array.isArray(v) && 'error' in v;
 }
 
 // 계산 결과를 칸에 쓸 값으로. 배열 같은 것은 null(저장된 값 유지)

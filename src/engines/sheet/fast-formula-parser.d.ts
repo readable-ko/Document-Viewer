@@ -18,12 +18,31 @@ declare module 'fast-formula-parser' {
     onVariable?: (name: string, sheet: string, position: Position) => CellRef | RangeRef | null;
   };
 
-  // 함수에 넘어오는 인자. 범위면 value 가 2차원 배열이다
-  export type FunctionArg = { value: FormulaValue };
+  // 함수에 넘어오는 인자. 범위면 value 가 2차원 배열이다. ref 는 funsPreserveRef 에 넣은 함수만 받는다
+  export type FunctionArg = {
+    value: FormulaValue;
+    isArray?: boolean;
+    isCellRef?: boolean;
+    isRangeRef?: boolean;
+    ref?: CellRef | RangeRef;
+  };
+  export type PlainFunction = (...args: FunctionArg[]) => FormulaValue;
+  // 참조를 직접 읽는 함수. 첫 인자로 계산기를 받는다
+  export type ParserContext = { utils: { extractRefValue(arg: FunctionArg): { val: FormulaValue; isArray: boolean } } };
+  export type ContextFunction = (
+    context: ParserContext, range: FunctionArg, criteria: FunctionArg, target?: FunctionArg,
+  ) => FormulaValue;
 
   export default class FormulaParser {
     constructor(config?: ParserConfig);
-    functions: Record<string, (...args: FunctionArg[]) => FormulaValue>;
+    functions: Record<
+      'SUM' | 'AVERAGE' | 'AVERAGEA' | 'PRODUCT' | 'SUMSQ' | 'SUMPRODUCT' | 'MAX' | 'MIN', PlainFunction
+    > & {
+      SUMIF: ContextFunction;
+      AVERAGEIF: ContextFunction;
+      SUBTOTAL: (kind: FunctionArg, ...ranges: FunctionArg[]) => FormulaValue;
+    };
+    funsPreserveRef: string[];
     parse(formula: string, position: Position, allowReturnArray?: boolean): FormulaValue;
     static FormulaError: typeof FormulaError;
     static MAX_ROW: number;

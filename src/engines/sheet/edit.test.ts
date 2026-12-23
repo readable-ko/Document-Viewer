@@ -154,6 +154,63 @@ test('숫자 칸을 글자로 바꾸면 곱한 금액과 합계가 오류가 되
   assert.equal(await resultOf(back.bytes, 'E5'), 25500);
 });
 
+// 소계 견적서. 값은 같은 구조의 파일을 Excel 로 계산해 맞춰 본 규칙을 따른다
+async function subtotalBook(hide: 'none' | 'manual' | 'filter'): Promise<Uint8Array> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('S');
+  ws.addRow(['구분', '금액']);
+  [['a', 10], ['b', 20], ['a', 30], ['b', 40]].forEach((r) => ws.addRow(r));
+  const formulas = {
+    B6: 'SUBTOTAL(9,B2:B5)', B7: 'SUBTOTAL(9,B2:B6)', C1: 'SUBTOTAL(109,B2:B5)', C2: 'MAX(B2:B5)', C3: 'MIN(B2:B5)',
+    C4: 'SUMIF(A2:A5,"a",B2:B5)', C5: 'SUMIF(A2:A5,"b",B2:B5)',
+  };
+  for (const [cell, formula] of Object.entries(formulas)) ws.getCell(cell).value = { formula, result: 999 };
+  if (hide !== 'none') for (const r of [3, 5]) ws.getRow(r).hidden = true;
+  if (hide === 'filter') ws.autoFilter = 'A1:B5';
+  const zip = await JSZip.loadAsync(await wb.xlsx.writeBuffer());
+  const path = 'xl/worksheets/sheet1.xml';
+  const xml = await zip.file(path)!.async('string');
+  zip.file(path, xml.replace(/<autoFilter ref="A1:B5"\/>/, '<autoFilter ref="A1:B5"><filterColumn colId="0"><filters><filter val="a"/></filters></filterColumn></autoFilter>'));
+  return zip.generateAsync({ type: 'uint8array' });
+}
+
+async function subtotalResults(hide: 'none' | 'manual' | 'filter', input: CellEdit['input']) {
+  const result = await applyCellEdits(await subtotalBook(hide), [{ at: at('B2', 'S'), input }]);
+  assert.deepEqual(result.kept, []);
+  const ws = (await readBack(result.bytes)).getWorksheet('S')!;
+  return (cell: string) => (ws.getCell(cell).value as ExcelJS.CellFormulaValue).result;
+}
+
+test('SUBTOTAL 은 다른 소계를 두 번 더하지 않고, 숨긴 행을 엑셀처럼 뺀다', async () => {
+  const input = { kind: 'number', value: 100 } as const;
+  const all = await subtotalResults('none', input);
+  assert.deepEqual([all('B6'), all('B7'), all('C1')], [190, 190, 190]);
+  // 손으로 숨긴 행은 109 만 뺀다
+  const manual = await subtotalResults('manual', input);
+  assert.deepEqual([manual('B6'), manual('C1')], [190, 130]);
+  // 필터로 숨긴 행은 9 도 뺀다
+  const filtered = await subtotalResults('filter', input);
+  assert.deepEqual([filtered('B6'), filtered('C1')], [130, 130]);
+});
+
+test('MAX, MIN 은 글자 칸을 빼고 계산한다', async () => {
+  const number = await subtotalResults('none', { kind: 'number', value: 100 });
+  assert.deepEqual([number('C2'), number('C3')], [100, 20]);
+  const text = await subtotalResults('none', { kind: 'text', value: '별도' });
+  assert.deepEqual([text('C2'), text('C3')], [40, 20]);
+});
+
+test('SUMIF 는 조건에 맞는 칸에 오류가 있을 때만 오류가 된다', async () => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('S');
+  ws.addRow(['a', 2, 5, { formula: 'B1*C1', result: 10 }, { formula: 'SUMIF(A1:A2,"a",D1:D2)', result: 10 }]);
+  ws.addRow(['b', 3, 5, { formula: 'B2*C2', result: 15 }, { formula: 'SUMIF(A1:A2,"b",D1:D2)', result: 0 }]);
+  const { bytes } = await applyCellEdits(new Uint8Array(await wb.xlsx.writeBuffer()), [{ at: at('C1', 'S'), input: { kind: 'text', value: '별도' } }]);
+  const out = (await readBack(bytes)).getWorksheet('S')!;
+  assert.deepEqual((out.getCell('E1').value as ExcelJS.CellFormulaValue).result, { error: '#VALUE!' });
+  assert.equal((out.getCell('E2').value as ExcelJS.CellFormulaValue).result, 15);
+});
+
 test('바꾸지 않은 파트는 바이트가 같고, 알 수 없는 파트와 정의된 이름도 남는다', async () => {
   const original = await sample();
   const result = await applyCellEdits(original, [num('C2', 15)]);

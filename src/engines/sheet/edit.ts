@@ -5,9 +5,9 @@ import type JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { attr, openOoxml, readPart, readRelationships, unescapeXml, writePart } from '../ooxml.ts';
 import { formatDbNum } from './korean-number.ts';
-import { recalculate, type DefinedName } from './recalc.ts';
+import { recalculate, type DefinedName, type SavedSheet } from './recalc.ts';
 import {
-  formulaResults, parseSheet, readCell, serializeSheet, textOf, writeFormulaResult, writeInput,
+  activeFilterRef, formulaResults, parseSheet, readCell, serializeSheet, textOf, writeFormulaResult, writeInput,
   type SheetXml, type XmlValue,
 } from './sheet-xml.ts';
 
@@ -157,9 +157,12 @@ export async function applyCellEdits(original: Uint8Array, edits: CellEdit[]): P
   // 사용자 값만 넣은 상태로 한 번 묶어 수식을 다시 계산한다. 이 묶음은 계산용이라 압축하지 않는다
   flush();
   const draft = await book.zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
-  const saved = new Map<string, Map<string, XmlValue | null>>();
-  for (const name of book.sheetPaths.keys()) saved.set(name, formulaResults((await sheetAt(name)).sheet));
-  const recalc = await recalculate(draft, book.names, (sheet, cell) => saved.get(sheet.toLowerCase())?.get(cell) ?? null);
+  const saved = new Map<string, SavedSheet>();
+  for (const name of book.sheetPaths.keys()) {
+    const { sheet } = await sheetAt(name);
+    saved.set(name, { results: formulaResults(sheet), filterRef: activeFilterRef(sheet) });
+  }
+  const recalc = await recalculate(draft, book.names, saved);
   for (const r of recalc.changed) {
     const { sheet } = await sheetAt(r.sheet);
     writeFormulaResult(sheet, r.cell, r.value);

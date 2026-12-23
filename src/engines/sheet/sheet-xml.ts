@@ -107,6 +107,12 @@ export function formulaResults(sheet: SheetXml): Map<string, XmlValue | null> {
   return out;
 }
 
+// 조건이 걸린 자동 필터의 범위("A1:D7"). 필터 단추만 있고 조건이 없으면 undefined
+export function activeFilterRef(sheet: SheetXml): string | undefined {
+  const filter = /<autoFilter\b([^>]*[^/])>\s*<filterColumn\b/.exec(sheet.tail);
+  return filter ? attr(filter[1], 'ref') : undefined;
+}
+
 function decodeCellXml(raw: string): CellRead {
   const m = /^<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)$/.exec(raw);
   const attrs = m?.[1] ?? '';
