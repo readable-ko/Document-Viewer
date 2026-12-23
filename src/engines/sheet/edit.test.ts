@@ -251,20 +251,20 @@ test('fullCalcOnLoad: 있는 calcPr 에 넣고, 없으면 정의된 이름 뒤�
 
 test('수식 칸은 고칠 수 없다', async () => {
   const original = await sample();
-  assert.deepEqual(await readCellForEdit(original, at('D2')), { editable: false, reason: 'formula' });
-  assert.deepEqual(await readCellForEdit(original, at('D3')), { editable: false, reason: 'formula' });
+  assert.deepEqual(await readCellForEdit(original, at('D2')), { editable: false, reason: 'formula', formula: '=B2*C2' });
+  assert.deepEqual(await readCellForEdit(original, at('D3')), { editable: false, reason: 'formula', formula: '=B3*C3' });
   assert.deepEqual(await readCellForEdit(original, at('A1', '없는 시트')), { editable: false, reason: 'missing-sheet' });
   await assert.rejects(applyCellEdits(original, [num('D3', 1)]), /수식/);
 });
 
 test('지금 값과 표시 문자열을 읽는다', async () => {
   const original = await sample();
-  assert.deepEqual(await readCellForEdit(original, at('C2')), { editable: true, input: { kind: 'number', value: 10 }, display: '10' });
-  assert.deepEqual(await readCellForEdit(original, at('A2')), { editable: true, input: { kind: 'text', value: '볼트' }, display: '볼트' });
-  assert.deepEqual(await readCellForEdit(original, at('C9')), { editable: true, input: { kind: 'empty' }, display: '' });
+  assert.deepEqual(await readCellForEdit(original, at('C2')), { editable: true, input: { kind: 'number', value: 10 }, display: '10', multiline: false });
+  assert.deepEqual(await readCellForEdit(original, at('A2')), { editable: true, input: { kind: 'text', value: '볼트' }, display: '볼트', multiline: false });
+  assert.deepEqual(await readCellForEdit(original, at('C9')), { editable: true, input: { kind: 'empty' }, display: '', multiline: false });
   const big = await applyCellEdits(original, [num('C2', 1234567)]);
   assert.deepEqual(await readCellForEdit(big.bytes, at('C2')), {
-    editable: true, input: { kind: 'number', value: 1234567 }, display: '1,234,567',
+    editable: true, input: { kind: 'number', value: 1234567 }, display: '1,234,567', multiline: false,
   });
 });
 
@@ -283,7 +283,32 @@ test('글자는 inlineStr 로 쓰고 ExcelJS 와 SheetJS 가 모두 읽는다', 
   assert.equal(sheet.A2.v, expected);
   assert.equal(sheet.A3.v, 7);
   const read = await readCellForEdit(result.bytes, at('A2'));
-  assert.deepEqual(read, { editable: true, input: { kind: 'text', value: expected }, display: expected });
+  assert.deepEqual(read, { editable: true, input: { kind: 'text', value: expected }, display: expected, multiline: false });
+});
+
+test('여러 줄을 적는 칸을 알아보고, 고친 뒤에도 줄바꿈이 남는다', async () => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(QUOTE);
+  ws.getCell('A1').value = '첫 문단\n둘째 문단';
+  for (const address of ['A2', 'A3', 'A4']) ws.getCell(address).alignment = { wrapText: true, vertical: 'top' };
+  ws.getCell('A2').value = '한 줄';
+  ws.getCell('A4').value = 1500;
+  const original = new Uint8Array(await wb.xlsx.writeBuffer());
+  const multiline = async (cell: string) => {
+    const read = await readCellForEdit(original, at(cell));
+    return read.editable && read.multiline;
+  };
+  assert.equal(await multiline('A1'), true); // 이미 줄바꿈이 있다
+  assert.equal(await multiline('A2'), true); // 자동 줄 바꿈이 켜졌다
+  assert.equal(await multiline('A3'), true); // 비었지만 자동 줄 바꿈이 켜졌다
+  assert.equal(await multiline('A4'), false); // 숫자
+  assert.equal(await multiline('B1'), false);
+
+  const value = '첫 문단\n고친 문단\n\n셋째 문단';
+  const result = await applyCellEdits(original, [{ at: at('A1'), input: { kind: 'text', value } }]);
+  assert.equal((await readBack(result.bytes)).getWorksheet(QUOTE)!.getCell('A1').value, value);
+  const read = await readCellForEdit(result.bytes, at('A1'));
+  assert.deepEqual(read, { editable: true, input: { kind: 'text', value }, display: value, multiline: true });
 });
 
 test('빈 값은 값만 지우고 서식은 남긴다', async () => {

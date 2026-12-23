@@ -18,8 +18,11 @@ export type CellInput =
   | { kind: 'empty' };
 export type CellEdit = { at: CellAddress; input: CellInput };
 export type CellForEdit =
-  | { editable: true; input: CellInput; display: string }
-  | { editable: false; reason: 'formula' | 'missing-sheet' };
+  // multiline 은 엑셀에서 줄을 바꿔 적는 칸(자동 줄 바꿈이 켜졌거나 이미 줄바꿈이 있는 글자 칸)이다
+  | { editable: true; input: CellInput; display: string; multiline: boolean }
+  // formula 는 "=SUM(B2:B4)" 모양이다. 글로 적히지 않은 수식(데이터 표)이면 비어 있다
+  | { editable: false; reason: 'formula'; formula: string }
+  | { editable: false; reason: 'missing-sheet' };
 export type EditResult = {
   bytes: Uint8Array;
   changed: CellAddress[]; // 사용자가 바꾼 칸
@@ -69,17 +72,24 @@ export async function readCellForEdit(bytes: Uint8Array, at: CellAddress): Promi
   const path = book.sheetPaths.get(at.sheet.toLowerCase());
   if (!path) return { editable: false, reason: 'missing-sheet' };
   const cell = readCell(parseSheet(await readPart(book.zip, path)), at.cell);
-  if (cell.formula) return { editable: false, reason: 'formula' };
+  if (cell.formula) return { editable: false, reason: 'formula', formula: formulaText(bytes, at) };
   const v = cell.value;
-  if (!v) return { editable: true, input: { kind: 'empty' }, display: '' };
+  if (!v) return { editable: true, input: { kind: 'empty' }, display: '', multiline: await wrapsText(book, cell.style) };
   if (v.kind === 'number') {
-    return { editable: true, input: v, display: await formatNumber(book, cell.style, v.value) };
+    return { editable: true, input: v, display: await formatNumber(book, cell.style, v.value), multiline: false };
   }
   let value: string;
   if (v.kind === 'shared') value = await sharedString(book, v.index);
   else if (v.kind === 'bool') value = v.value ? 'TRUE' : 'FALSE';
   else value = v.value;
-  return { editable: true, input: { kind: 'text', value }, display: value };
+  const multiline = /[\r\n]/.test(value) || (await wrapsText(book, cell.style));
+  return { editable: true, input: { kind: 'text', value }, display: value, multiline };
+}
+
+// 아래로 채운 수식은 첫 칸에만 글이 있고 나머지는 번호만 있다. SheetJS 가 칸마다 맞는 주소로 풀어 준다
+function formulaText(bytes: Uint8Array, at: CellAddress): string {
+  const cell = XLSX.read(bytes, { sheets: at.sheet }).Sheets[at.sheet]?.[at.cell] as XLSX.CellObject | undefined;
+  return cell?.f ? `=${cell.f}` : '';
 }
 
 async function sharedString(book: Book, index: number): Promise<string> {
@@ -90,14 +100,23 @@ async function sharedString(book: Book, index: number): Promise<string> {
   return si ? textOf(si[1] ?? '') : '';
 }
 
+// 칸 서식(cellXfs 의 <xf>)과 그것이 든 styles.xml
+async function readStyle(book: Book, style: number): Promise<{ xml: string; xf: string }> {
+  const xml = (await book.zip.file(/styles\.xml$/i)[0]?.async('string')) ?? '';
+  const xfs = /<cellXfs\b[\s\S]*?<\/cellXfs>/.exec(xml)?.[0] ?? '';
+  return { xml, xf: [...xfs.matchAll(/<xf\b(?:[^>]*\/>|[^>]*>[\s\S]*?<\/xf>)/g)][style]?.[0] ?? '' };
+}
+
+async function wrapsText(book: Book, style: number): Promise<boolean> {
+  const { xf } = await readStyle(book, style);
+  const wrap = attr(/<alignment\b[^>]*>/.exec(xf)?.[0] ?? '', 'wrapText');
+  return wrap === '1' || wrap === 'true';
+}
+
 // 칸의 표시 형식으로 숫자를 보여 준다. 화면의 표와 같은 모양이다
 async function formatNumber(book: Book, style: number, value: number): Promise<string> {
-  const file = book.zip.file(/styles\.xml$/i)[0];
-  if (!file) return String(value);
-  const xml = await file.async('string');
-  const xfs = /<cellXfs\b[\s\S]*?<\/cellXfs>/.exec(xml)?.[0] ?? '';
-  const xf = [...xfs.matchAll(/<xf\b[^>]*?(?:\/>|>)/g)][style]?.[0];
-  const id = Number(attr(xf ?? '', 'numFmtId') ?? 0);
+  const { xml, xf } = await readStyle(book, style);
+  const id = Number(attr(xf, 'numFmtId') ?? 0);
   const custom = [...xml.matchAll(/<numFmt\b[^>]*?\/?>/g)].find((m) => Number(attr(m[0], 'numFmtId')) === id);
   const code = custom ? attr(custom[0], 'formatCode') : undefined;
   const dbnum = formatDbNum(value, code);

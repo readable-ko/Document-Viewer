@@ -1,9 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { typedText } from '@/app/para-input';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { ParaForEdit } from '@/engines/para-edit';
-import { MARK_COLORS, Swatch } from './EditUi';
+import { EditTextarea } from './EditTextarea';
+import { EDIT_FORM, MARK_COLORS, Swatch } from './EditUi';
 
 // 문단 고치기(한글, 워드)가 같이 쓰는 화면 조각들. EditSheet 안에 넣는다.
 
@@ -42,31 +42,11 @@ function ParaForm({ original, onSubmit, onCancel }: {
         e.preventDefault();
         finish(text);
       }}
-      className="grid gap-4"
+      className={EDIT_FORM}
     >
       {title}
       <DialogDescription className="text-lg text-neutral-600">글자를 고치고 바꾸기를 누르세요</DialogDescription>
-      <textarea
-        autoFocus
-        aria-label="고칠 글"
-        enterKeyHint="done"
-        rows={1}
-        value={text}
-        onChange={(e) => {
-          // 조합 중에 누른 Enter 는 줄바꿈으로 들어온다. 그 줄바꿈은 지우고 바꾸기로 본다
-          const typed = typedText(text, e.target.value);
-          setText(typed.text);
-          if (typed.submit) finish(typed.text);
-        }}
-        onKeyDown={(e) => {
-          // 한글 조합 중의 Enter 는 글자를 확정하는 키라서 여기서는 바꾸기로 보지 않는다
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            finish(text);
-          }
-        }}
-        className="field-sizing-content max-h-[40dvh] min-h-16 w-full resize-none rounded-xl border-2 border-neutral-400 px-4 py-3 text-2xl leading-snug outline-none focus:border-blue-600"
-      />
+      <EditTextarea label="고칠 글" value={text} multiline={false} onChange={setText} onSubmit={finish} />
       <div className="grid grid-cols-2 gap-3">
         <Button type="button" variant="outline" onClick={onCancel} className="h-14 text-xl">
           취소

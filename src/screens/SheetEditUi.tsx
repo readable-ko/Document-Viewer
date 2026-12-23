@@ -4,7 +4,8 @@ import { useSheetEditStore, type CellTarget } from '@/app/edit-stores';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { CellAddress, EditResult } from '@/engines/sheet/edit';
-import { EditSheet, MARK_COLORS, Swatch, type EditorUi } from './EditUi';
+import { EditTextarea } from './EditTextarea';
+import { EDIT_FORM, EditSheet, MARK_COLORS, Swatch, type EditorUi } from './EditUi';
 
 // 엑셀 칸 고치기 화면 조각들. 상태는 useSheetEditStore 에서 읽는다.
 
@@ -98,9 +99,14 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
         {title}
         <DialogDescription className="text-xl leading-relaxed text-neutral-800">
           {cell.reason === 'formula'
-            ? '이 칸은 다른 칸의 값으로 계산돼요. 계산에 쓰이는 칸을 바꿔 주세요.'
+            ? '이 칸은 아래 수식으로 계산돼요. 값을 바꾸려면 수식에 쓰인 칸을 고쳐 주세요.'
             : '이 시트는 고칠 수 없어요.'}
         </DialogDescription>
+        {cell.reason === 'formula' && cell.formula && (
+          <p className="rounded-xl bg-neutral-100 px-4 py-3 text-2xl leading-snug break-all select-text" aria-label="수식">
+            {cell.formula}
+          </p>
+        )}
         {isStale && (
           <p className="text-xl leading-relaxed text-red-700">
             앱이 이 칸을 계산하지 못해서 예전 값이 보여요. Excel에서 열면 맞게 바뀌어요.
@@ -116,25 +122,28 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
   const input = parseCellText(text, cell.input);
   const numberToText = cell.input.kind === 'number' && input.kind === 'text';
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void apply({ at, input });
+  // 읽기만 하고 바꾸기를 눌러도 고친 칸으로 세지 않는다
+  const submit = (value: string) => {
+    if (value === inputText(cell.input)) onCancel();
+    else void apply({ at, input: parseCellText(value, cell.input) });
   };
 
   return (
-    <form onSubmit={submit} className="grid gap-4">
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        submit(text);
+      }}
+      className={EDIT_FORM}
+    >
       {title}
       <DialogDescription className="text-lg text-neutral-600">
-        지금 값 <strong className="ml-1 text-xl text-neutral-900">{cell.display || '(비어 있음)'}</strong>
+        {cell.input.kind === 'text' ? '글자를 고치고 바꾸기를 누르세요' : (
+          <>지금 값 <strong className="ml-1 text-xl text-neutral-900">{cell.display || '(비어 있음)'}</strong></>
+        )}
       </DialogDescription>
       {/* 숫자 칸과 빈 칸에도 글자 자판을 띄운다. 숫자 자판에서는 글자로 바꿀 수 없다 */}
-      <input
-        autoFocus
-        aria-label="새 값"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        className="h-16 w-full rounded-xl border-2 border-neutral-400 px-4 text-2xl outline-none focus:border-blue-600"
-      />
+      <EditTextarea label="새 값" value={text} multiline={cell.multiline} onChange={setText} onSubmit={submit} />
       {numberToText && (
         <p className="text-lg text-red-600" role="status">
           숫자 칸에 글자를 넣어요. 이 칸을 쓰는 합계에서 빠지거나 오류가 나올 수 있어요.
