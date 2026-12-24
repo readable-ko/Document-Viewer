@@ -50,10 +50,10 @@ img.metafile-failed {
   background: #f3f4f6;
 }
 
-/* 시트 한 장은 자기 폭만큼만 차지한다. 화면 맞춤이 쪽 폭을 재기 때문이다 */
+/* 시트 한 장은 자기 폭만큼만 차지한다. 화면 맞춤이 쪽 폭을 재기 때문이다.
+   가운데에 놓으면 좁은 시트에 맞춘 화면에서 넓은 시트의 첫 열이 밖으로 나가므로 왼쪽에 놓는다 */
 .sheet-page {
   width: fit-content;
-  margin: 0 auto;
 }
 
 .sheet-title {
