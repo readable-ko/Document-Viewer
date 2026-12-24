@@ -81,6 +81,8 @@ AI에게 말로 고치기
 
 아이콘과 그래픽 이미지는 `node tools/make-store-assets.mjs`로 다시 만든다. 앱 아이콘 벡터를 읽어서 그리므로 앱 아이콘과 늘 같다. 스크린샷은 1080×2400이고, 긴 변이 짧은 변의 2.3배를 넘으면 올릴 수 없다. 스토어 추천 영역까지 노린다면 9:16(1080×1920) 4장이 필요하다. 스크린샷 속 상호와 금액은 지어낸 것이다.
 
+등록정보를 저장할 때 AI 애셋 선언이 나오면 "AI를 사용하여 생성 또는 수정한 것으로 애셋 라벨 지정"을 고르고 아이콘과 그래픽 이미지에만 붙인다. 둘은 AI(Claude)가 쓴 코드로 그렸다. 스크린샷은 실제 앱 화면을 찍은 것이라 붙이지 않는다. [도움말](https://support.google.com/googleplay/android-developer/answer/17262077?hl=en)은 이미지와 동영상마다 스스로 판단해 선언하라고만 하고 자세한 기준은 적지 않았다(2026-12-24).
+
 ## 새 버전 올리기
 
 `android/app/build.gradle`의 `versionCode`를 1 올리고 `versionName`을 바꾼 뒤 `gradlew bundleRelease`로 다시 만든다. Play는 이미 올린 `versionCode`를 다시 받지 않는다.
