@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { outlineSheets } from '../../ai/sheet-outline.ts';
 import { makeXls, XLS_PRICE, XLS_ROWS, XLS_TOTAL } from '../../../tools/make-xls.ts';
@@ -49,6 +50,14 @@ test('열 폭, 줄 높이, 인쇄 설정을 옮긴다', async () => {
   assert.equal(front.getRow(1).height, 36);
   assert.equal(back.pageSetup.printArea, 'A1:D6');
   assert.deepEqual([back.pageSetup.paperSize, back.pageSetup.scale, back.pageSetup.orientation], [9, 80, 'portrait']);
+});
+
+// 나머지 열에 표준 글꼴이 남으면 엑셀이 빈 줄의 높이를 다시 재서 표가 밀린다
+test('마지막 열까지 가는 서식은 새 형식의 마지막 열까지 늘린다', async () => {
+  const zip = await JSZip.loadAsync((await asXlsx(makeXls())).bytes);
+  const xml = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
+  assert.match(xml, /<col min="4" max="16384" /);
+  assert.match(xml, /<col min="3" max="3" /);
 });
 
 test('옛 엑셀의 칸을 고치면 다른 시트의 합계까지 다시 계산한다', async () => {

@@ -193,8 +193,10 @@ function pageXml(page: XlsPage, margins: XLSX.MarginInfo | undefined): string {
 }
 
 function sheetXml(ws: XLSX.WorkSheet, sheet: XlsSheet, book: XlsBook, strings: Strings, selected: boolean): string {
+  // 옛 형식의 마지막 열(256번째)까지 가는 서식은 새 형식의 마지막 열까지 늘린다. 나머지 열에 표준 글꼴이 남으면
+  // 엑셀이 빈 줄의 높이를 그 글꼴로 다시 재서 표가 아래로 밀린다
   const cols = sheet.cols.map((c) => tag('col', {
-    min: c.from + 1, max: c.to + 1, width: c.width, style: c.xf || null, hidden: c.hidden, customWidth: true, outlineLevel: c.outline || null,
+    min: c.from + 1, max: c.to >= 255 ? 16384 : c.to + 1, width: c.width, style: c.xf || null, hidden: c.hidden, customWidth: true, outlineLevel: c.outline || null,
   })).join('');
   const merges = (ws['!merges'] ?? []).map((m) => tag('mergeCell', { ref: XLSX.utils.encode_range(m) }));
   const { protection } = sheet;

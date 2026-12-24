@@ -47,7 +47,7 @@ export function makeXls({ picture = false, filtered = false }: XlsOptions = {}):
     record(0x06, ...u16(r, c, look), ...f64(value), ...u16(0), ...u32(0), ...u16(tokens.length), ...tokens);
   const relative = (c: number) => c | 0xc000;
   const row = (r: number, pt: number, cols: number) => record(0x208, ...u16(r, 0, cols, pt * 20, 0, 0), ...u32(0x140));
-  const col = (c: number, chars: number) => record(0x7d, ...u16(c, c, chars * 256, LOOK.plain, 0, 0));
+  const col = (c: number, chars: number, to = c) => record(0x7d, ...u16(c, to, chars * 256, LOOK.plain, 0, 0));
   const sheetBof = record(0x809, ...u16(0x600, 0x10, 0x0dbb, 0x07cc), ...u32(0), ...u32(0x600));
   const view = (selected: boolean) => record(0x23e, ...u16(selected ? 0x6b6 : 0xb6, 0, 0, 64, 0, 0, 0), ...u32(0));
   const a4 = record(0xa1, ...u16(9, 80, 1, 1, 1, 2, 600, 600), ...f64(0.3), ...f64(0.3), ...u16(1));
@@ -55,7 +55,7 @@ export function makeXls({ picture = false, filtered = false }: XlsOptions = {}):
 
   const last = XLS_ROWS.length + 1; // 합계 줄. 0부터 센다
   const front = [
-    ...sheetBof, ...a4, ...col(0, 14), ...col(1, 40), ...col(2, 14), ...record(0x200, ...u32(0), ...u32(4), ...u16(0, 3, 0)),
+    ...sheetBof, ...a4, ...col(0, 14), ...col(1, 40), ...col(2, 14), ...col(3, 9, 255), ...record(0x200, ...u32(0), ...u32(4), ...u16(0, 3, 0)),
     ...row(0, 36, 3), ...row(1, 18, 3), ...row(2, 18, 3), ...row(3, 18, 3),
     ...text(0, 0, LOOK.title, '견 적 서'), ...blank(0, 1, LOOK.title), ...blank(0, 2, LOOK.title),
     ...text(1, 0, LOOK.text, '공사명'), ...text(1, 1, LOOK.text, '가나산업 2창고 증축', [0, 6, 5, 5]),

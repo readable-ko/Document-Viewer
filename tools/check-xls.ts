@@ -56,6 +56,7 @@ function facts(xml: string): Facts {
     const name = sheet.attrs.Name;
     const table = child(sheet, 'Table');
     put(name, '기본 열 폭', width(table?.attrs.DefaultColumnWidth));
+    put(name, '기본 줄 높이', table?.attrs.DefaultRowHeight);
     let c = 0;
     for (const col of table?.children.filter((x) => x.name === 'Column') ?? []) {
       c = Number(col.attrs.Index ?? c + 1);
