@@ -4,11 +4,12 @@
 import type JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { attr, openOoxml, readPart, readRelationships, unescapeXml, writePart } from '../ooxml.ts';
+import { encodeCol } from './grid.ts';
 import { formatDbNum } from './korean-number.ts';
 import { recalculate, type DefinedName, type SavedSheet } from './recalc.ts';
 import {
-  activeFilterRef, formulaResults, parseSheet, readCell, serializeSheet, textOf, writeFormulaResult, writeInput,
-  type SheetXml, type XmlValue,
+  activeFilterRef, filledCells, formulaResults, hiddenColumns, mergedRanges, parseSheet, readCell, serializeSheet, textOf,
+  writeFormulaResult, writeInput, type CellRead, type SheetXml, type XmlValue,
 } from './sheet-xml.ts';
 
 export type CellAddress = { sheet: string; cell: string }; // 시트 이름, "F12"
@@ -32,11 +33,27 @@ export type EditResult = {
   stale: CellAddress[]; // 고친 값이 반영되지 않아 예전 값일 수 있는 수식 칸
 };
 
+// 시트 하나에서 값이나 수식이 든 칸 전부. AI 에게 보낼 글을 만들 때 쓴다
+export type ListedCell = {
+  cell: string; // "F12"
+  input: CellInput; // 수식 칸이면 파일에 저장된 결과
+  date?: { date1904: boolean };
+  formula: boolean; // 수식 칸은 고칠 수 없다
+};
+export type ListedSheet = {
+  name: string;
+  hidden: boolean;
+  rows: { row: number; hidden: boolean; cells: ListedCell[] }[]; // row 는 1부터 센다
+  hiddenCols: { from: number; to: number }[]; // 0부터 센 열 번호. 끝도 들어간다
+  merges: string[]; // "A1:C2"
+};
+
 // 열어 둔 통합문서. 시트 이름으로 시트 XML 경로를 찾는다
 type Book = {
   zip: JSZip;
   workbookPath: string;
   workbookXml: string;
+  sheets: { name: string; path: string; hidden: boolean }[]; // 엑셀에 보이는 순서
   sheetPaths: Map<string, string>; // 소문자 시트 이름 -> zip 안 경로
   names: DefinedName[];
 };
@@ -45,21 +62,22 @@ async function openBook(bytes: Uint8Array): Promise<Book> {
   const { zip, path: workbookPath, xml: workbookXml } = await openOoxml(bytes, 'xl/workbook.xml');
   const rels = new Map((await readRelationships(zip, workbookPath)).map((r) => [r.id, r]));
 
-  const sheetPaths = new Map<string, string>();
+  const sheets: Book['sheets'] = [];
   for (const m of workbookXml.matchAll(/<sheet\b[^>]*?\/?>/g)) {
     const name = attr(m[0], 'name');
     const rid = /\s[\w]+:id="([^"]*)"/.exec(m[0])?.[1];
     const rel = rid ? rels.get(rid) : undefined;
     if (!name || !rel || !rel.type.endsWith('/worksheet')) continue;
-    sheetPaths.set(name.toLowerCase(), rel.target);
+    sheets.push({ name, path: rel.target, hidden: (attr(m[0], 'state') ?? 'visible') !== 'visible' });
   }
+  const sheetPaths = new Map(sheets.map((s) => [s.name.toLowerCase(), s.path]));
   const names: DefinedName[] = [];
   for (const m of workbookXml.matchAll(/<definedName\b([^>]*)>([\s\S]*?)<\/definedName>/g)) {
     const name = attr(m[1], 'name');
     const local = attr(m[1], 'localSheetId');
     if (name) names.push({ name, localSheetId: local === undefined ? undefined : Number(local), ref: unescapeXml(m[2]) });
   }
-  return { zip, workbookPath, workbookXml, sheetPaths, names };
+  return { zip, workbookPath, workbookXml, sheets, sheetPaths, names };
 }
 
 function toXmlInput(input: CellInput): XmlValue | null {
@@ -82,10 +100,7 @@ export async function readCellForEdit(bytes: Uint8Array, at: CellAddress): Promi
   if (v.kind === 'number') {
     return { editable: true, input: v, display: formatNumber(format, v.value, date1904), multiline: false, ...date };
   }
-  let value: string;
-  if (v.kind === 'shared') value = await sharedString(book, v.index);
-  else if (v.kind === 'bool') value = v.value ? 'TRUE' : 'FALSE';
-  else value = v.value;
+  const value = plainText(v, v.kind === 'shared' ? await sharedStrings(book) : []);
   const multiline = /[\r\n]/.test(value) || (await wrapsText(book, cell.style));
   return { editable: true, input: { kind: 'text', value }, display: value, multiline, ...date };
 }
@@ -96,12 +111,49 @@ function formulaText(bytes: Uint8Array, at: CellAddress): string {
   return cell?.f ? `=${cell.f}` : '';
 }
 
-async function sharedString(book: Book, index: number): Promise<string> {
-  const file = book.zip.file(/sharedStrings\.xml$/i)[0];
-  if (!file) return '';
-  const xml = await file.async('string');
-  const si = [...xml.matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)][index];
-  return si ? textOf(si[1] ?? '') : '';
+// 모든 시트의 칸을 한 번에 읽는다. 칸마다 readCellForEdit 을 부르면 큰 파일에서 zip 을 수천 번 연다
+export async function listSheets(bytes: Uint8Array): Promise<ListedSheet[]> {
+  const book = await openBook(bytes);
+  const strings = await sharedStrings(book);
+  const date = { date1904: usesDate1904(book) };
+  const dateStyles = new Map<number, boolean>();
+  const isDate = async (style: number) => {
+    let found = dateStyles.get(style);
+    if (found === undefined) {
+      found = isDateOnly(await numberFormat(book, style));
+      dateStyles.set(style, found);
+    }
+    return found;
+  };
+
+  const listed: ListedSheet[] = [];
+  for (const { name, path, hidden } of book.sheets) {
+    const sheet = parseSheet(await readPart(book.zip, path));
+    const rows: ListedSheet['rows'] = [];
+    for (const { row, hidden: hiddenRow, cells } of filledCells(sheet)) {
+      const out: ListedCell[] = [];
+      for (const { col, read } of cells) {
+        const v = read.value;
+        const input: CellInput = !v ? { kind: 'empty' } : v.kind === 'number' ? v : { kind: 'text', value: plainText(v, strings) };
+        out.push({ cell: `${encodeCol(col)}${row}`, input, formula: read.formula, ...((await isDate(read.style)) ? { date } : {}) });
+      }
+      if (out.length > 0) rows.push({ row, hidden: hiddenRow, cells: out });
+    }
+    listed.push({ name, hidden, rows, hiddenCols: hiddenColumns(sheet), merges: mergedRanges(sheet) });
+  }
+  return listed;
+}
+
+// 숫자가 아닌 값의 글자
+function plainText(v: Exclude<NonNullable<CellRead['value']>, { kind: 'number' }>, strings: string[]): string {
+  if (v.kind === 'shared') return strings[v.index] ?? '';
+  if (v.kind === 'bool') return v.value ? 'TRUE' : 'FALSE';
+  return v.value;
+}
+
+async function sharedStrings(book: Book): Promise<string[]> {
+  const xml = await book.zip.file(/sharedStrings\.xml$/i)[0]?.async('string');
+  return xml ? [...xml.matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)].map((m) => textOf(m[1] ?? '')) : [];
 }
 
 // 칸 서식(cellXfs 의 <xf>)과 그것이 든 styles.xml

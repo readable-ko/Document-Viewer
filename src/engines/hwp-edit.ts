@@ -4,7 +4,7 @@
 // rhwp WASM 초기화는 부르는 쪽이 먼저 한다(브라우저는 hwp.ts 의 readyHwp, 시험은 wasm 파일에서 직접).
 import { HwpDocument } from '@rhwp/core';
 import { readCfbStream } from './cfb.ts';
-import { middleChange, type ParaForEdit } from './para-edit.ts';
+import { middleChange, type ListedPara, type ParaForEdit } from './para-edit.ts';
 
 export type HwpCellStep = { controlIndex: number; cellIndex: number; cellParaIndex: number };
 // 고칠 문단의 자리. 본문 문단이거나 표 칸 안의 문단이다. 표 안의 표는 경로가 길어진다
@@ -34,6 +34,7 @@ type CursorRect = { pageIndex: number; x: number; y: number; height: number; cel
 type Control = { ctrlId: string; list: number; para: number };
 type CursorList = {
   listId: number; isCell: boolean; hostListId: number; sectionIndex: number; hostPara: number; controlIndex: number; cellIndex: number;
+  paraCount: number; row: number; col: number;
 };
 
 // rhwp 는 JSON 문자열을 돌려준다
@@ -103,11 +104,12 @@ function listPlace(doc: HwpDocument, at: HwpParaRef): { list: number; para: numb
 function hasObject(doc: HwpDocument, at: HwpParaRef): boolean {
   const place = listPlace(doc, at);
   // 자리를 찾지 못하면 개체가 있는지 알 수 없으니 막는다
-  if (!place) return true;
-  return parse<Control[]>(doc.getControls()).some(
-    (c) => c.list === place.list && c.para === place.para && !HARMLESS_CONTROLS.has(c.ctrlId),
-  );
+  return !place || objectPlaces(doc).has(`${place.list}:${place.para}`);
 }
+
+// 고치지 못하게 막는 개체가 든 문단의 "list:para"
+const objectPlaces = (doc: HwpDocument): Set<string> =>
+  new Set(parse<Control[]>(doc.getControls()).filter((c) => !HARMLESS_CONTROLS.has(c.ctrlId)).map((c) => `${c.list}:${c.para}`));
 
 // 줄마다 나온 사각형을 쪽마다 하나로 묶는다
 function boxes(json: string): HwpMark[] {
@@ -185,6 +187,63 @@ export function hitParagraph(bytes: Uint8Array, page: number, x: number, y: numb
     if (readOnly) return { at, para: { editable: false, reason: 'read-only' }, marks };
     if (hasObject(doc, at)) return { at, para: { editable: false, reason: 'object' }, marks };
     return { at, para: { editable: true, text: para.text() }, marks };
+  } finally {
+    doc.free();
+  }
+}
+
+// 자리로 문단을 찾아 고칠 글자를 준다
+export function readHwpParagraph(bytes: Uint8Array, at: HwpParaRef): ParaForEdit {
+  if (isReadOnly(bytes)) return { editable: false, reason: 'read-only' };
+  const doc = new HwpDocument(bytes);
+  try {
+    return hasObject(doc, at) ? { editable: false, reason: 'object' } : { editable: true, text: paraAt(doc, at).text() };
+  } finally {
+    doc.free();
+  }
+}
+
+// 본문과 표 칸의 문단 전부를 읽는 순서로 준다. 잠근 문서면 null. 글상자, 머리말, 각주 안의 글은 없다.
+// 표는 그 표가 든 본문 문단 바로 뒤에 줄, 칸 순서로 나온다
+export function listHwpParagraphs(bytes: Uint8Array): ListedPara<HwpParaRef>[] | null {
+  if (isReadOnly(bytes)) return null;
+  const doc = new HwpDocument(bytes);
+  try {
+    const cells = parse<{ lists: CursorList[] }>(doc.getCursorModel()).lists.filter((l) => l.isCell);
+    const sectionStarts = parse<number[]>(doc.getSectionStarts());
+    const objects = objectPlaces(doc);
+    const found: ListedPara<HwpParaRef>[] = [];
+    let rowCount = 0;
+
+    // list 의 para 번째 문단에 든 표의 칸들
+    const walkTables = (section: number, parentPara: number, list: number, para: number, path: HwpCellStep[]) => {
+      const inside = cells
+        .filter((c) => c.sectionIndex === section && c.hostListId === list && c.hostPara === para)
+        .sort((a, b) => a.controlIndex - b.controlIndex || a.row - b.row || a.col - b.col);
+      let last = '';
+      let row = -1;
+      for (const c of inside) {
+        const line = `${c.controlIndex}:${c.row}`;
+        if (line !== last) row = rowCount++;
+        last = line;
+        for (let i = 0; i < c.paraCount; i++) {
+          const step = { controlIndex: c.controlIndex, cellIndex: c.cellIndex, cellParaIndex: i };
+          const full: [HwpCellStep, ...HwpCellStep[]] = path.length ? [path[0], ...path.slice(1), step] : [step];
+          const at: HwpParaRef = { kind: 'cell', section, parentPara, path: full };
+          found.push({ at, text: paraAt(doc, at).text(), editable: !objects.has(`${c.listId}:${i}`), cell: { row, col: c.col } });
+          walkTables(section, parentPara, c.listId, i, full);
+        }
+      }
+    };
+
+    sectionStarts.forEach((start, section) => {
+      for (let para = 0; para < doc.getParagraphCount(section); para++) {
+        const at: HwpParaRef = { kind: 'body', section, para };
+        found.push({ at, text: paraAt(doc, at).text(), editable: !objects.has(`0:${start + para}`) });
+        walkTables(section, para, 0, para, []);
+      }
+    });
+    return found;
   } finally {
     doc.free();
   }

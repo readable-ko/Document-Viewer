@@ -5,6 +5,10 @@ export type ParaForEdit =
   | { editable: true; text: string }
   | { editable: false; reason: 'object' | 'read-only' };
 
+// 문서 전체를 뽑을 때의 문단 하나. cell 은 표 안의 문단에만 있다.
+// row 는 문서 전체에서 센 표 줄 번호라서, row 가 같으면 같은 줄이고 col 까지 같으면 같은 칸이다
+export type ListedPara<Ref> = { at: Ref; text: string; editable: boolean; cell?: { row: number; col: number } };
+
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 

@@ -81,6 +81,31 @@ export function serializeSheet(sheet: SheetXml): string {
 
 const rows = (sheet: SheetXml) => sheet.parts.filter((p): p is Row => p.kind === 'row');
 
+// 값이나 수식이 든 칸을 줄 순서로 준다. 서식만 있는 빈 칸은 뺀다. row 는 1부터 센 줄 번호다
+export function filledCells(sheet: SheetXml): { row: number; hidden: boolean; cells: { col: number; read: CellRead }[] }[] {
+  return rows(sheet).map((row) => ({
+    row: row.r,
+    hidden: isOn(attr(row.open, 'hidden')),
+    cells: row.parts.flatMap((p) => {
+      const read = p.kind === 'cell' ? decodeCellXml(p.raw) : null;
+      return p.kind === 'cell' && read && (read.formula || read.value) ? [{ col: p.col, read }] : [];
+    }),
+  }));
+}
+
+// 숨긴 열 번호(0부터). max 는 16384 까지 갈 수 있어서 범위로 준다
+export function hiddenColumns(sheet: SheetXml): { from: number; to: number }[] {
+  return [...sheet.head.matchAll(/<col\b[^>]*?\/?>/g)]
+    .filter((m) => isOn(attr(m[0], 'hidden')))
+    .map((m) => ({ from: Number(attr(m[0], 'min')) - 1, to: Number(attr(m[0], 'max')) - 1 }));
+}
+
+// 합친 칸의 범위("A1:C2")
+export const mergedRanges = (sheet: SheetXml): string[] =>
+  [...sheet.tail.matchAll(/<mergeCell\b[^>]*>/g)].flatMap((m) => attr(m[0], 'ref') ?? []);
+
+const isOn = (flag: string | undefined) => flag === '1' || flag === 'true';
+
 function findCell(sheet: SheetXml, ref: string): { row: Row; cell: CellPart } | undefined {
   const { r, c } = decodeCell(ref);
   const row = rows(sheet).find((x) => x.r === r + 1);

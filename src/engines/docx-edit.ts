@@ -3,7 +3,7 @@
 import type JSZip from 'jszip';
 import { scanParagraphs, type DocxParagraph, type TextPiece } from './docx-xml.ts';
 import { attr, escapeXml, openOoxml, readPart, readRelationships, stripInvalidXmlChars, writePart } from './ooxml.ts';
-import { middleChange, type ParaForEdit } from './para-edit.ts';
+import { middleChange, type ListedPara, type ParaForEdit } from './para-edit.ts';
 
 export type DocxParaRef = { para: number }; // document.xml 에서 <w:p> 여는 태그가 나온 순서
 export type DocxEdit = { at: DocxParaRef; text: string }; // 문단 전체의 새 글자. \t 는 탭, \n 은 문단 안의 줄 나눔이다
@@ -37,6 +37,16 @@ export async function readParagraph(bytes: Uint8Array, at: DocxParaRef): Promise
   if (await isLocked(zip, path)) return { at, para: { editable: false, reason: 'read-only' } };
   const text = readText(paragraph);
   return { at, para: text === null ? { editable: false, reason: 'object' } : { editable: true, text } };
+}
+
+// 본문의 문단 전부. 잠근 문서면 null. 그림이나 링크가 든 문단은 글자를 읽지 않으므로 text 가 비어 있다
+export async function listDocxParagraphs(bytes: Uint8Array): Promise<ListedPara<DocxParaRef>[] | null> {
+  const { zip, path, xml } = await openDocx(bytes);
+  if (await isLocked(zip, path)) return null;
+  return scanParagraphs(xml).map((p, para) => {
+    const text = readText(p);
+    return { at: { para }, text: text ?? '', editable: text !== null, ...(p.cell && { cell: p.cell }) };
+  });
 }
 
 // 새 글자를 run 안에 넣을 XML 로 바꾼다

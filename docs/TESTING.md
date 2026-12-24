@@ -23,6 +23,8 @@ npx playwright show-report .screen/report
 
 `main`에 푸시하거나 PR을 열면 GitHub Actions(`.github/workflows/test.yml`)가 같은 검사를 돌립니다. 화면 테스트가 실패하면 실행 화면에서 `screen-report`를 내려받아 볼 수 있습니다.
 
+고친 화면을 한 번 눌러 보고 캡처를 남길 때는 `tools/drive-app.ts`를 씁니다. 쓰는 법과 기능마다 누를 명령은 [.claude/skills/verify-doc-viewer](../.claude/skills/verify-doc-viewer/SKILL.md)에 있습니다. Claude Code가 확인할 때도 이 문서를 읽습니다.
+
 ## 화면 테스트가 보는 것
 
 | 파일 | 확인하는 것 |
@@ -45,6 +47,17 @@ npx playwright show-report .screen/report
 | `src/engines` | 엑셀 수식 계산과 칸 고치기, 열 폭, 한글로 적는 금액, 워드와 한글 문단 고치기, 한글 수식, PPT 보정 |
 | `src/app` | 칸과 날짜에 적은 값 해석, 보내는 파일 이름, 최근 문서 목록 |
 | `src/viewer` | 확대 계산 |
+| `src/ai` | 문서를 짧은 글로 바꾸기, AI의 답 검사, 정확도 시험의 채점. AI는 부르지 않습니다 |
+
+## AI 정확도 시험
+
+AI가 말한 대로 고치는지는 문제 26개로 잽니다. 문제는 `tools/ai-cases.ts`에 있고 문서는 모두 가짜입니다.
+
+```powershell
+node tools/ai-eval.ts 정답
+```
+
+지금은 채점이 맞는지 보는 가짜 답("정답", "오답")만 있습니다. 진짜 AI는 아직 붙이지 않았습니다. 거래처 문서로는 시험하지 않습니다.
 
 ## 필요할 때 직접 돌리는 도구
 

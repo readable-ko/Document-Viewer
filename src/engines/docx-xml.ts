@@ -19,6 +19,7 @@ export type DocxParagraph = {
   body:
     | { kind: 'text'; pieces: TextPiece[]; markFormat: string } // markFormat 은 문단 표시 서식(<w:rPr>). 빈 문단에 글자를 넣을 때 쓴다
     | { kind: 'object' }; // 글자만 바꾸면 안 되는 문단
+  cell?: { row: number; col: number }; // 표 안이면 가장 안쪽 줄의 번호(문서 전체에서 나온 순서)와 그 줄의 몇 번째 칸인지
 };
 
 type XmlElement = { name: string; start: number; openEnd: number; closeStart: number; end: number; children: XmlElement[] };
@@ -82,8 +83,9 @@ export function scanParagraphs(xml: string): DocxParagraph[] {
     return kept && `<w:rPr>${kept}</w:rPr>`;
   }
 
+  let rowCount = 0;
   // field.depth 는 지금까지 열려 있는 필드 수다. 목차처럼 여러 문단에 걸친 필드의 가운데 문단은 글자만 있어도 막는다
-  function walk(el: XmlElement, plain: boolean, space: boolean, field: { depth: number }): void {
+  function walk(el: XmlElement, plain: boolean, space: boolean, field: { depth: number }, cell?: { row: number; col: number }): void {
     const inner = keepsSpace(el, space);
     if (el.name === 'w:p') {
       const { start, openEnd, closeStart, end } = el;
@@ -91,6 +93,7 @@ export function scanParagraphs(xml: string): DocxParagraph[] {
       found.push({
         start, openEnd, closeStart, end,
         body: pieces ? { kind: 'text', pieces, markFormat: readMarkFormat(el) } : { kind: 'object' },
+        ...(cell && { cell }),
       });
     } else if (el.name === 'w:fldChar') {
       const type = attr(openTag(el), 'w:fldCharType');
@@ -99,7 +102,12 @@ export function scanParagraphs(xml: string): DocxParagraph[] {
     }
     // 글상자 안의 글은 바깥 글과 따로 흐른다
     const innerField = el.name === 'w:txbxContent' ? { depth: 0 } : field;
-    for (const child of el.children) walk(child, plain && PARA_PARENTS.has(el.name), inner, innerField);
+    const row = el.name === 'w:tr' ? rowCount++ : -1;
+    let col = 0;
+    for (const child of el.children) {
+      const at = row >= 0 && child.name === 'w:tc' ? { row, col: col++ } : cell;
+      walk(child, plain && PARA_PARENTS.has(el.name), inner, innerField, at);
+    }
   }
 
   for (const el of parseElements(xml)) walk(el, true, false, { depth: 0 });
