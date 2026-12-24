@@ -48,16 +48,26 @@ npx playwright show-report .screen/report
 | `src/app` | 칸과 날짜에 적은 값 해석, 보내는 파일 이름, 최근 문서 목록 |
 | `src/viewer` | 확대 계산 |
 | `src/ai` | 문서를 짧은 글로 바꾸기, AI의 답 검사, 정확도 시험의 채점. AI는 부르지 않습니다 |
+| `tools` | 정확도 시험이 AI 회사에 보내는 요청의 모양과 주소. AI는 부르지 않습니다 |
 
 ## AI 정확도 시험
 
 AI가 말한 대로 고치는지는 문제 26개로 잽니다. 문제는 `tools/ai-cases.ts`에 있고 문서는 모두 가짜입니다.
 
+채점이 맞는지는 가짜 답으로 봅니다. 돈이 들지 않습니다.
+
 ```powershell
 node tools/ai-eval.ts 정답
 ```
 
-지금은 채점이 맞는지 보는 가짜 답("정답", "오답")만 있습니다. 진짜 AI는 아직 붙이지 않았습니다. 거래처 문서로는 시험하지 않습니다.
+진짜 AI는 `haiku`(Claude Haiku 5.5), `luna`(GPT-6 Luna), `solar`(Solar Mini 4.5)입니다. 키를 한 번 넣고 시험합니다. 마지막 숫자는 26문제를 몇 번 되풀이할지입니다.
+
+```powershell
+node tools/ai-keys.ts haiku
+node tools/ai-eval.ts haiku low 3
+```
+
+키는 저장소 바깥의 사용자 폴더(`.doc-viewer/ai-keys.json`)에 암호화하지 않고 저장합니다. 시험이 끝나면 `node tools/ai-keys.ts haiku 지우기`로 지우고, 회사 사이트에서도 키를 없앱니다. 결과는 `.screen/ai`에 남습니다. 거래처 문서로는 시험하지 않습니다.
 
 ## 필요할 때 직접 돌리는 도구
 

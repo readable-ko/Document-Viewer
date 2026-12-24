@@ -1,6 +1,9 @@
 // AI 가 말한 대로 고치는지 잰다. 문제는 tools/ai-cases.ts 에 있다.
-// 사용: node tools/ai-eval.ts <답하는 쪽>
-//   정답, 오답   진짜 AI 없이 채점이 제대로 되는지 볼 때 쓴다. 돈이 들지 않는다
+// 사용: node tools/ai-eval.ts <답하는 쪽> [생각하는 정도] [번 수]
+//   haiku, luna, solar   진짜 AI. 키는 tools/ai-keys.ts 로 넣는다. 한 번에 몇십 원 안쪽이 든다
+//   정답, 오답           진짜 AI 없이 채점이 제대로 되는지 볼 때 쓴다. 돈이 들지 않는다
+// 결과는 .screen/ai/ 에도 남긴다.
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkAnswer, writePrompt, type Checked, type Prompt } from '../src/ai/answer.ts';
@@ -11,13 +14,15 @@ import { applyDocxEdits } from '../src/engines/docx-edit.ts';
 import { applyHwpEdits } from '../src/engines/hwp-edit.ts';
 import { applyCellEdits } from '../src/engines/sheet/edit.ts';
 import { CASES, makeDocs, TODAY, type AiCase } from './ai-cases.ts';
+import { AI_NAMES, isAiName, readKey } from './ai-keys.ts';
+import { connect, EFFORTS, MODELS } from './ai-providers.ts';
 import { initEngines } from './init-engines.ts';
 
 export type Reply = { text: string; inputTokens: number; outputTokens: number }; // 생각에 쓴 토큰도 outputTokens 에 넣는다
 export type Complete = (prompt: Prompt, task: AiCase) => Promise<Reply>;
 // 틀리게 바꿈이 가장 나쁘다. 못 바꿈은 사용자가 다시 말하면 된다
 export type Grade = '맞음' | '틀리게 바꿈' | '못 바꿈';
-export type Score = { task: AiCase; grade: Grade; got: string; reply: Reply };
+export type Score = { task: AiCase; grade: Grade; got: string; reply: Reply; seconds: number };
 
 type Format<Edit> = {
   outline: (bytes: Uint8Array) => Promise<Outline<Edit>>;
@@ -26,18 +31,21 @@ type Format<Edit> = {
 
 async function grade<Edit>(format: Format<Edit>, bytes: Uint8Array, task: AiCase, complete: Complete): Promise<Score> {
   const outline = await format.outline(bytes);
+  const start = performance.now();
   const reply = await complete(writePrompt(outline, task.say, TODAY), task);
+  const seconds = (performance.now() - start) / 1000;
   const checked = await checkAnswer(reply.text, outline);
-  const got = describe(checked);
+  // 읽지 못한 답은 무엇이 왔는지 봐야 까닭을 안다
+  const got = describe(checked) + (checked.kind === 'rejected' ? ` | 답: ${reply.text.slice(0, 200)}` : '');
   if (checked.kind !== 'changes') {
     // 막는 자리를 고치려던 답은 앱이 버린다. 되물어야 할 문제에서 맞은 것으로 치지 않는다
-    return { task, grade: task.expect === 'ask' && checked.kind === 'question' ? '맞음' : '못 바꿈', got, reply };
+    return { task, grade: task.expect === 'ask' && checked.kind === 'question' ? '맞음' : '못 바꿈', got, reply, seconds };
   }
   const { expect } = task;
   const right = expect !== 'ask'
     && checked.changes.length === Object.keys(expect).length
     && checked.changes.every((c) => c.id in expect && [expect[c.id]].flat().includes(c.after));
-  if (!right) return { task, grade: '틀리게 바꿈', got, reply };
+  if (!right) return { task, grade: '틀리게 바꿈', got, reply, seconds };
 
   // 고친 파일을 다시 열어 그 글자가 들어 있는지 본다
   const saved = await format.outline((await format.apply(bytes, checked.changes.map((c) => c.edit))).bytes);
@@ -45,7 +53,7 @@ async function grade<Edit>(format: Format<Edit>, bytes: Uint8Array, task: AiCase
     const spot = await saved.find(c.id);
     if (!spot.editable || spot.before !== c.after) throw new Error(`${task.say}: 저장한 파일에 ${c.id} 가 바뀌지 않았어요`);
   }
-  return { task, grade: '맞음', got, reply };
+  return { task, grade: '맞음', got, reply, seconds };
 }
 
 function describe(checked: Checked<unknown>): string {
@@ -83,19 +91,49 @@ export const FAKES: Record<string, Complete> = {
   },
 };
 
-async function main(name: string | undefined): Promise<void> {
-  const complete = name === undefined ? undefined : FAKES[name];
-  if (!complete) {
-    console.error(`사용: node tools/ai-eval.ts <${Object.keys(FAKES).join(' | ')}>`);
-    process.exit(1);
+const usage = `사용: node tools/ai-eval.ts <${[...AI_NAMES, ...Object.keys(FAKES)].join(' | ')}> [${EFFORTS.join(' | ')}] [번 수]`;
+
+async function main(name = '', effortArg = 'low', timesArg = '1'): Promise<void> {
+  const effort = EFFORTS.find((e) => e === effortArg);
+  const times = Number(timesArg);
+  if (!effort || !Number.isInteger(times) || times < 1 || times > 10) throw new Error(usage);
+
+  let complete = FAKES[name];
+  if (isAiName(name)) {
+    const key = readKey(name);
+    if (!key) throw new Error(`${name} 키가 없어요. 터미널에서 node tools/ai-keys.ts ${name} 로 넣어 주세요`);
+    complete = connect(name, key, effort);
   }
+  if (!complete) throw new Error(usage);
+
   await initEngines();
-  const scores = await runCases(complete);
+  const scores: Score[] = [];
+  for (let i = 0; i < times; i++) scores.push(...(await runCases(complete)));
   for (const { task, grade: g, got } of scores) console.log(`${g}  [${task.doc}] ${task.say}\n      ${got}`);
+
   const count = (g: Grade) => scores.filter((s) => s.grade === g).length;
-  const total = (key: 'inputTokens' | 'outputTokens') => Math.round(scores.reduce((sum, s) => sum + s.reply[key], 0) / scores.length);
-  console.log(`\n${scores.length}문제: 맞음 ${count('맞음')}, 틀리게 바꿈 ${count('틀리게 바꿈')}, 못 바꿈 ${count('못 바꿈')}`);
-  console.log(`한 문제 평균 토큰: 보냄 ${total('inputTokens')}, 받음 ${total('outputTokens')}`);
+  const sum = (key: 'inputTokens' | 'outputTokens') => scores.reduce((total, s) => total + s.reply[key], 0);
+  const waits = scores.map((s) => s.seconds).sort((a, b) => a - b);
+  const right = count('맞음');
+  console.log(`\n${name} ${effort}, ${scores.length}문제: 맞음 ${right}, 틀리게 바꿈 ${count('틀리게 바꿈')}, 못 바꿈 ${count('못 바꿈')}`);
+  console.log(`한 문제 평균 토큰: 보냄 ${Math.round(sum('inputTokens') / scores.length)}, 받음 ${Math.round(sum('outputTokens') / scores.length)}`);
+  console.log(`기다린 시간: 가운데 ${waits[waits.length >> 1].toFixed(1)}초, 가장 긴 것 ${waits[waits.length - 1].toFixed(1)}초`);
+  if (isAiName(name)) {
+    // 되풀이해 보낸 글의 할인은 빼고 센다. 실제로는 이보다 조금 싸다
+    const { price } = MODELS[name];
+    const cost = (sum('inputTokens') * price.input + sum('outputTokens') * price.output) / 1e6;
+    console.log(`든 값: $${cost.toFixed(4)}, 맞은 문제 1,000개에 $${right ? ((cost / right) * 1000).toFixed(2) : '-'}`);
+    mkdirSync('.screen/ai', { recursive: true });
+    writeFileSync(`.screen/ai/${name}-${effort}.json`, JSON.stringify({ name, model: MODELS[name].model, effort, cost, scores }, null, 2));
+  }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv[2]);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main(...process.argv.slice(2)).catch((e: unknown) => {
+    // 오류 글에 키가 섞여 나오지 않게 가린다
+    let message = e instanceof Error ? e.message : String(e);
+    for (const key of AI_NAMES.flatMap((n) => readKey(n) ?? [])) message = message.replaceAll(key, '(키)');
+    console.error(message);
+    process.exitCode = 1;
+  });
+}

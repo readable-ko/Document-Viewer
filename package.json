@@ -7,12 +7,13 @@
     "dev": "vite",
     "build": "node tools/copy-vendor.mjs && tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "node --test \"src/**/*.test.ts\" \"tools/**/*.test.ts\"",
     "test:screen": "playwright test",
     "vendor": "node tools/copy-vendor.mjs",
     "android": "npm run build && cap sync android"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@capacitor/cli": "^9.2.0",
     "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
@@ -20,6 +21,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "openai": "^7.82.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
     "vite": "^8.4.4"
