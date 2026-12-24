@@ -1,0 +1,130 @@
+import {
+  LONG_REMARK, LONG_TITLE, makeBigWorkbook, makePdf, makePptx, makeWorkbook, makeXls, testdata,
+} from '../../tools/make-test-docs.ts';
+import { button, cell, expect, openFile, pickFile, test } from './app.ts';
+
+test.describe('형식마다 열린다', () => {
+  test('엑셀', async ({ page }) => {
+    await openFile(page, 'tmp.xlsx', await makeWorkbook());
+    await expect(cell(page, '견적', 'B4')).toHaveText('4,500');
+    await expect(button(page, '1 / 9시트, 바로 가기')).toBeVisible();
+  });
+
+  test('옛 엑셀(.xls)은 보기만 한다', async ({ page }) => {
+    await openFile(page, 'tmp.xls', makeXls());
+    await expect(page.getByText('옛 엑셀 문서')).toBeVisible();
+    await expect(button(page, '고치기')).toHaveCount(0);
+  });
+
+  test('워드', async ({ page }) => {
+    await openFile(page, 'tmp.docx', testdata('docx-form.docx'));
+    await expect(page.getByText('위와 같이 신청합니다.')).toBeVisible();
+  });
+
+  test('한글', async ({ page }) => {
+    await openFile(page, 'tmp.hwp', testdata('hwp-form.hwp'));
+    const drawn = page.locator('.doc-page > svg').first();
+    await expect(drawn).toBeVisible();
+    expect((await drawn.textContent())?.replace(/\s/g, '')).toContain('위와같이신청합니다.');
+  });
+
+  test('PPT', async ({ page }) => {
+    await openFile(page, 'tmp.pptx', await makePptx());
+    await expect(page.getByText('시험 슬라이드 1')).toBeVisible();
+    await expect(button(page, '1 / 2장, 바로 가기')).toBeVisible();
+  });
+
+  test('PDF', async ({ page }) => {
+    await openFile(page, 'tmp.pdf', makePdf());
+    await expect(button(page, '1 / 2쪽, 바로 가기')).toBeVisible();
+    // 캔버스에 글자가 그려졌는지 검은 점으로 본다
+    await expect.poll(() => page.locator('.doc-content canvas').first().evaluate((el) => {
+      const canvas = el as HTMLCanvasElement;
+      const data = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data ?? [];
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && data[i] < 80) dark++;
+      return dark;
+    })).toBeGreaterThan(100);
+  });
+});
+
+test.describe('엑셀 표 모양', () => {
+  test('긴 글과 긴 숫자가 잘리지 않고, 표가 종이를 넘지 않는다', async ({ page }) => {
+    await openFile(page, 'tmp.xlsx', await makeWorkbook());
+    await expect(page.getByText(LONG_TITLE)).toBeVisible();
+    await expect(cell(page, '자재', 'D2')).toHaveText(LONG_REMARK);
+    const problems = await page.locator('[data-sheet]').evaluateAll((sheets) => sheets.flatMap((sheet) => {
+      const name = sheet.getAttribute('data-sheet');
+      const paper = sheet.querySelector<HTMLElement>('.sheet-paper');
+      if (!paper) return [`${name}: 종이 없음`];
+      const wide = [...paper.querySelectorAll('table')].some((t) => t.offsetWidth > paper.offsetWidth + 1);
+      // 줄을 나눈 표의 화면 밖 묶음은 배치되지 않아 폭이 0 이다. 보이는 칸만 잰다
+      const cut = [...paper.querySelectorAll('td')].filter((td) => {
+        const spill = parseFloat(td.style.getPropertyValue('overflow-clip-margin')) || 0;
+        // 넘친 글이 종이 밖으로 나가도 잘린다
+        const room = Math.min(td.clientWidth + spill, paper.getBoundingClientRect().right / zoomOf(td) - td.getBoundingClientRect().left / zoomOf(td));
+        return td.textContent && td.offsetWidth > 0 && td.scrollWidth > room + 1;
+      });
+      return [...(wide ? [`${name}: 표가 종이보다 넓음`] : []), ...cut.map((td) => `${name} ${td.dataset.cell}: 잘림`)];
+      function zoomOf(el: Element): number {
+        return Number((el.closest('.doc-content') as HTMLElement).style.zoom) || 1;
+      }
+    }));
+    expect(problems).toEqual([]);
+  });
+
+  test('엑셀에서 숨긴 열과 줄은 보이지 않는다', async ({ page }) => {
+    await openFile(page, 'tmp.xlsx', await makeWorkbook());
+    await expect(cell(page, '자재', 'A4')).toBeVisible();
+    expect(await cell(page, '자재', 'B4').evaluate((td) => td.getBoundingClientRect().width)).toBe(0);
+    expect(await cell(page, '자재', 'A5').evaluate((td) => td.closest('tr')?.getBoundingClientRect().height)).toBe(0);
+  });
+
+  test('10,000줄 엑셀은 끝까지 넘겨 볼 수 있다', async ({ page }) => {
+    await openFile(page, 'tmp.xlsx', await makeBigWorkbook());
+    // 화면 밖 줄의 높이는 어림값이라 한 번에 끝까지 가지 않는다. 사람이 하듯 이어서 내린다
+    await expect(async () => {
+      await page.locator('.doc-scroller').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await expect(page.getByText('자재 품목 10000', { exact: true })).toBeInViewport({ timeout: 200 });
+    }).toPass({ timeout: 10_000 });
+  });
+});
+
+test('시트를 골라 바로 간다', async ({ page }) => {
+  await openFile(page, 'tmp.xlsx', await makeWorkbook());
+  await button(page, '1 / 9시트, 바로 가기').click();
+  await button(page, '시트7').click();
+  await expect(page.getByText('7번째 시트')).toBeInViewport();
+  await expect(button(page, '7 / 9시트, 바로 가기')).toBeVisible();
+});
+
+test('열 수 없는 파일은 까닭을 알려 준다', async ({ page }) => {
+  await pickFile(page, 'tmp.txt', new TextEncoder().encode('그냥 글'));
+  await expect(page.getByText('이 파일은 볼 수 없어요')).toBeVisible();
+  await button(page, '뒤로').click();
+  await pickFile(page, 'tmp.pdf', new TextEncoder().encode('%PDF-1.4\n깨진 문서'));
+  await expect(page.getByText('이 문서를 열 수 없어요')).toBeVisible();
+});
+
+// 앱 빌드의 Content-Security-Policy 를 본다. 개발 서버에는 이 설정이 없다
+test('문서에 든 스크립트는 실행되지 않는다', async ({ page }) => {
+  await openFile(page, 'tmp.docx', testdata('docx-form.docx'));
+  const result = await page.locator('.doc-content').evaluate(async (content) => {
+    const ran: string[] = [];
+    Object.assign(window, { mark: (what: string) => ran.push(what) });
+    let blocked = 0;
+    document.addEventListener('securitypolicyviolation', () => blocked++);
+    const inline = document.createElement('script');
+    inline.textContent = 'mark("script")';
+    const image = document.createElement('div');
+    image.innerHTML = '<img src="data:," onerror="mark(\'onerror\')">';
+    const link = document.createElement('a');
+    link.href = 'javascript:mark("link")';
+    content.append(inline, image, link);
+    link.click();
+    const end = Date.now() + 5000;
+    while (blocked < 3 && ran.length === 0 && Date.now() < end) await new Promise((done) => requestAnimationFrame(done));
+    return { ran, blocked };
+  });
+  expect(result).toEqual({ ran: [], blocked: 3 });
+});

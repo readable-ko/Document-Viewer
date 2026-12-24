@@ -54,7 +54,8 @@ src/
   dev/        개발 서버 전용 샘플 목록. 앱 빌드에는 들어가지 않음
 android/      Capacitor 안드로이드 프로젝트
 tools/        검증 도구. 샘플 구조 분석, 기준 PDF 내보내기, WebView 상태 읽기, 고친 사본을 PC Word와 한컴에서 열어 보기
-docs/         설계 문서
+tests/        화면 테스트
+docs/         설계 문서와 테스트 문서
 ```
 
 ## 개발
@@ -70,10 +71,13 @@ docs/         설계 문서
 
 ```powershell
 npm install
-npm run dev        # 개발 서버
-npm test           # 자동 테스트
-npm run typecheck  # 타입 검사
+npm run dev          # 개발 서버
+npm test             # 단위 테스트
+npm run test:screen  # 화면 테스트. PC에 깔린 Chrome을 쓴다
+npm run typecheck    # 타입 검사
 ```
+
+무엇을 어떤 테스트가 보는지와 휴대폰에서 직접 볼 항목은 [docs/TESTING.md](docs/TESTING.md)에 있습니다.
 
 실제 문서로 확인하려면 프로젝트 폴더에 `samples.local.json`을 만듭니다. 그러면 개발 서버 첫 화면에 "개발용 샘플" 목록이 뜹니다. 이 파일은 `.gitignore`에 들어 있어서 저장소에 올라가지 않습니다.
 

@@ -8,11 +8,13 @@
     "build": "node tools/copy-vendor.mjs && tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
     "test": "node --test \"src/**/*.test.ts\"",
+    "test:screen": "playwright test",
     "vendor": "node tools/copy-vendor.mjs",
     "android": "npm run build && cap sync android"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

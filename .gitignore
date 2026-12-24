@@ -1,5 +1,7 @@
 node_modules
 dist
+# 화면 테스트가 만드는 빌드와 보고서
+.screen
 *.tsbuildinfo
 # 로컬 샘플 문서 경로. 거래처 문서는 저장소에 올리지 않는다
 samples.local.json

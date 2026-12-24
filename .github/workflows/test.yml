@@ -1,0 +1,41 @@
+# 올린 코드가 타입 검사, 단위 테스트, 빌드, 화면 테스트를 모두 지나는지 본다
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# 같은 브랜치에 다시 올리면 앞의 실행은 멈춘다
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # 화면 테스트는 ubuntu-latest 에 깔려 있는 Chrome 을 쓴다
+      - run: npm run test:screen
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: screen-report
+          path: .screen/report
+          include-hidden-files: true
+          retention-days: 7
