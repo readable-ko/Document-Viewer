@@ -1,8 +1,9 @@
 import { useEffect, type MouseEvent, type RefObject } from 'react';
 import { useHwpEditStore } from '@/app/edit-stores';
+import { BottomSheet } from '@/components/BottomSheet';
 import type { HwpMark } from '@/engines/hwp-edit';
 import type { ViewStatus } from '@/viewer/DocumentView';
-import { EditSheet, MARK_COLORS, type EditorUi } from './EditUi';
+import { MARK_COLORS, type EditorUi } from './EditUi';
 import { ChangedCount, ParaEditor } from './ParaEditUi';
 
 // 한글 문단 고치기 화면 조각들. 상태는 useHwpEditStore 에서 읽는다.
@@ -91,7 +92,7 @@ function ParaDialog() {
   const close = useHwpEditStore((s) => s.close);
   const target = mode.kind === 'target' ? mode.target : null;
   return (
-    <EditSheet open={target !== null} onClose={close}>
+    <BottomSheet open={target !== null} onClose={close}>
       {target && (
         <ParaEditor
           key={JSON.stringify(target.at)}
@@ -101,7 +102,7 @@ function ParaDialog() {
           onClose={close}
         />
       )}
-    </EditSheet>
+    </BottomSheet>
   );
 }
 

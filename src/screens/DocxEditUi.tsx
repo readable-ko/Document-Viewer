@@ -1,8 +1,9 @@
 import type { MouseEvent } from 'react';
 import { useDocxEditStore } from '@/app/edit-stores';
+import { BottomSheet } from '@/components/BottomSheet';
 import type { DocxEditResult, DocxParaRef } from '@/engines/docx-edit';
 import { paraMark, paraOfMark } from '@/engines/docx-xml';
-import { EditSheet, MARK_COLORS, type EditorUi } from './EditUi';
+import { MARK_COLORS, type EditorUi } from './EditUi';
 import { BlockedNotice, ChangedCount, ParaEditor } from './ParaEditUi';
 
 // 워드 문단 고치기 화면 조각들. 상태는 useDocxEditStore 에서 읽는다.
@@ -73,7 +74,7 @@ function ParaDialog() {
   const close = useDocxEditStore((s) => s.close);
   const target = mode.kind === 'target' ? mode.target : null;
   return (
-    <EditSheet open={target !== null} onClose={close}>
+    <BottomSheet open={target !== null} onClose={close}>
       {typeof target === 'string' && <BlockedNotice onClose={close}>{UNNUMBERED[target]}</BlockedNotice>}
       {target && typeof target !== 'string' && (
         <ParaEditor
@@ -84,7 +85,7 @@ function ParaDialog() {
           onClose={close}
         />
       )}
-    </EditSheet>
+    </BottomSheet>
   );
 }
 

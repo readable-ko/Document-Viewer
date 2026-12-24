@@ -1,11 +1,12 @@
 import { useState, type FormEvent, type MouseEvent } from 'react';
 import { inputText, parseCellText } from '@/app/cell-input';
 import { useSheetEditStore, type CellTarget } from '@/app/edit-stores';
+import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { CellAddress, EditResult } from '@/engines/sheet/edit';
 import { EditTextarea } from './EditTextarea';
-import { EditSheet, MARK_COLORS, Swatch, type EditorUi } from './EditUi';
+import { MARK_COLORS, Swatch, type EditorUi } from './EditUi';
 
 // 엑셀 칸 고치기 화면 조각들. 상태는 useSheetEditStore 에서 읽는다.
 
@@ -74,11 +75,11 @@ function CellDialog() {
   const mode = useSheetEditStore((s) => s.mode);
   const close = useSheetEditStore((s) => s.close);
   return (
-    <EditSheet open={mode.kind === 'target'} onClose={close}>
+    <BottomSheet open={mode.kind === 'target'} onClose={close}>
       {mode.kind === 'target' && (
         <CellForm key={`${mode.target.at.sheet}!${mode.target.at.cell}`} target={mode.target} onCancel={close} />
       )}
-    </EditSheet>
+    </BottomSheet>
   );
 }
 

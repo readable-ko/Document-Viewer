@@ -1,15 +1,18 @@
-import { Minus, Plus, ScanLine } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ChevronUp, Minus, Plus, ScanLine } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CannotOpen } from '@/components/CannotOpen';
 import { Button } from '@/components/ui/button';
 import type { PageUnit, RenderResult, Renderer } from '@/engines/types';
+import { detectFormat } from '@/formats/detect';
 import { attachZoomGestures } from './gestures';
+import { JumpSheet } from './JumpSheet';
 import {
   BUTTON_STEP, clampScale, contentPointAt, currentPageIndex, fitScale, scrollToKeep, zoomLimits, type Point,
 } from './zoom';
 
 export type ViewStatus =
   | { kind: 'rendering' }
-  | { kind: 'done'; ms: number; pageCount: number; unit: PageUnit; notes: string[] }
+  | { kind: 'done'; ms: number; pageCount: number; labels?: string[]; unit: PageUnit; notes: string[] }
   | { kind: 'error'; message: string };
 
 const UNIT_LABEL: Record<PageUnit, string> = { page: '쪽', slide: '장', sheet: '시트' };
@@ -32,6 +35,8 @@ export function DocumentView({ bytes, renderer, onStatus, doubleTapZoom = true }
   const contentRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<ViewStatus>({ kind: 'rendering' });
   const [page, setPage] = useState(0);
+  const [jumping, setJumping] = useState(false);
+  const closeJump = useCallback(() => setJumping(false), []);
   const zoomRef = useRef<ZoomControl | null>(null);
   // 다시 그리기 직전의 배율과 스크롤 위치
   const lastViewRef = useRef<{ scale: number; left: number; top: number } | null>(null);
@@ -83,7 +88,7 @@ export function DocumentView({ bytes, renderer, onStatus, doubleTapZoom = true }
         }
         content.style.visibility = '';
         detach = attachZoomGestures(scroller, stage, zoom, () => doubleTapRef.current);
-        setStatus({ kind: 'done', ms: Math.round(performance.now() - started), pageCount: r.pages.length, unit: r.unit, notes: r.notes });
+        setStatus({ kind: 'done', ms: Math.round(performance.now() - started), pageCount: r.pages.length, labels: r.labels, unit: r.unit, notes: r.notes });
       })
       .catch((e: unknown) => {
         if (!cancelled) setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
@@ -122,6 +127,11 @@ export function DocumentView({ bytes, renderer, onStatus, doubleTapZoom = true }
   }, [status.kind]);
 
   const zoomBy = (factor: number) => zoomRef.current?.zoomAtCenter(factor);
+  const jumpTo = (index: number) => {
+    setJumping(false);
+    zoomRef.current?.goTo(index);
+    setPage(index);
+  };
 
   return (
     <div className="relative min-h-0 flex-1">
@@ -145,21 +155,31 @@ export function DocumentView({ bytes, renderer, onStatus, doubleTapZoom = true }
       )}
 
       {status.kind === 'error' && (
-        <div className="absolute inset-0 grid place-items-center bg-neutral-100 p-6 text-center">
-          <div className="space-y-3">
-            <p className="text-2xl font-semibold">이 문서를 열 수 없어요</p>
-            <p className="text-base break-all text-neutral-500">{status.message}</p>
-          </div>
+        <div className="absolute inset-0">
+          <CannotOpen bytes={bytes} format={detectFormat(bytes)} detail={status.message} />
         </div>
       )}
 
       {status.kind === 'done' && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3">
-          <div className="pointer-events-auto rounded-full bg-neutral-900/80 px-4 py-2 text-lg text-white tabular-nums">
-            {page + 1} / {status.pageCount}
-            {UNIT_LABEL[status.unit]}
-          </div>
-          <div className="pointer-events-auto flex gap-2">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-3">
+          {status.pageCount > 1 ? (
+            <Button
+              type="button"
+              aria-label={`${page + 1} / ${status.pageCount}${UNIT_LABEL[status.unit]}, 바로 가기`}
+              onClick={() => setJumping(true)}
+              className="pointer-events-auto h-14 gap-1 rounded-full bg-neutral-900/80 pr-3 pl-4 text-lg text-white tabular-nums shadow-md"
+            >
+              {page + 1} / {status.pageCount}
+              {UNIT_LABEL[status.unit]}
+              <ChevronUp className="size-6" />
+            </Button>
+          ) : (
+            <div className="pointer-events-auto rounded-full bg-neutral-900/80 px-4 py-2 text-lg text-white tabular-nums">
+              {page + 1} / {status.pageCount}
+              {UNIT_LABEL[status.unit]}
+            </div>
+          )}
+          <div className="pointer-events-auto ml-auto flex gap-2">
             <ZoomButton label="작게" onClick={() => zoomBy(1 / BUTTON_STEP)}>
               <Minus className="size-7" />
             </ZoomButton>
@@ -170,6 +190,15 @@ export function DocumentView({ bytes, renderer, onStatus, doubleTapZoom = true }
               <Plus className="size-7" />
             </ZoomButton>
           </div>
+          <JumpSheet
+            open={jumping}
+            unitLabel={UNIT_LABEL[status.unit]}
+            count={status.pageCount}
+            labels={status.labels}
+            current={page}
+            onPick={jumpTo}
+            onClose={closeJump}
+          />
         </div>
       )}
     </div>
@@ -203,6 +232,7 @@ export type ZoomControl = {
   anchorAt: (focal: Point) => Point;
   zoomAtCenter: (factor: number) => void;
   fitNow: () => void;
+  goTo: (page: number) => void; // 그 쪽 맨 위를 화면 맨 위에 둔다
   dispose: () => void;
 };
 
@@ -214,6 +244,8 @@ function createZoomControl(scroller: HTMLElement, content: HTMLElement, result: 
   let fit = 1;
   let followFit = true; // 사용자가 직접 확대하기 전에는 화면이 돌아가도 폭에 맞춘다
   let rescaleTimer = 0;
+  // 바로 간 쪽과 그때 스크롤 위치. 끝 쪽은 화면 맨 위까지 올라오지 못해서, 움직이기 전에는 고른 쪽을 지금 쪽으로 본다
+  let jumped: { page: number; top: number } | null = null;
 
   // 스크롤 내용 맨 앞에서 문서(content) 맨 앞까지 거리
   const offset = (): Point => {
@@ -223,9 +255,17 @@ function createZoomControl(scroller: HTMLElement, content: HTMLElement, result: 
   };
   const scroll = (): Point => ({ x: scroller.scrollLeft, y: scroller.scrollTop });
   const currentPage = () => {
+    if (jumped && Math.abs(jumped.top - scroller.scrollTop) < 2) return jumped.page;
+    jumped = null;
     const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
     const tops = result.pages.map((p) => p.getBoundingClientRect().top - top);
-    return currentPageIndex(tops, scroller.scrollTop, scroller.clientHeight);
+    return currentPageIndex(tops, scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight);
+  };
+  // 쪽의 왼쪽 위(여백 포함) 문서 좌표
+  const pageStart = (index: number): Point => {
+    const page = result.pages[index]?.getBoundingClientRect();
+    const c = content.getBoundingClientRect();
+    return page ? { x: (page.left - c.left) / scale - GUTTER, y: (page.top - c.top) / scale - GUTTER } : { x: 0, y: 0 };
   };
   // 둘레 여백(GUTTER)도 함께 커지므로 폭에 넣는다
   const computeFit = (page: number) => fitScale(scroller.clientWidth, (pageWidths[page] ?? 0) + GUTTER * 2);
@@ -258,11 +298,14 @@ function createZoomControl(scroller: HTMLElement, content: HTMLElement, result: 
       const index = currentPage();
       fit = computeFit(index);
       // 세로는 지금 보던 자리를, 가로는 그 쪽의 왼쪽 끝(여백 포함)을 화면 왼쪽 위에 둔다
-      const page = result.pages[index];
-      const pageX = page
-        ? (page.getBoundingClientRect().left - content.getBoundingClientRect().left) / scale - GUTTER
-        : 0;
-      control.commit(fit, { x: 0, y: 0 }, { x: pageX, y: control.anchorAt({ x: 0, y: 0 }).y });
+      control.commit(fit, { x: 0, y: 0 }, { x: pageStart(index).x, y: control.anchorAt({ x: 0, y: 0 }).y });
+    },
+    goTo(index) {
+      const start = pageStart(index);
+      fit = computeFit(index);
+      // 직접 확대해서 보던 중이면 그 배율을 그대로 둔다
+      control.commit(followFit ? fit : scale, { x: 0, y: 0 }, start);
+      jumped = { page: index, top: scroller.scrollTop };
     },
     dispose() {
       clearTimeout(rescaleTimer);

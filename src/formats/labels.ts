@@ -18,5 +18,5 @@ const LABELS: Record<DocFormat, FormatLabel> = {
 export const formatLabel = (format: DocFormat | null): FormatLabel =>
   format ? LABELS[format] : { name: '?', className: 'bg-neutral-500' };
 
-// 파일 선택 창에서 고를 수 있게 할 확장자
-export const ACCEPT = '.hwp,.hwpx,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf';
+// 파일 선택 창에서 고를 수 있게 할 확장자. 볼 수 없는 .doc 와 .ppt 는 뺀다
+export const ACCEPT = '.hwp,.hwpx,.docx,.xls,.xlsx,.pptx,.pdf';

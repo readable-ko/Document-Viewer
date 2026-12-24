@@ -191,10 +191,12 @@ export const exceljsRenderer: Renderer = {
     const texts = XLSX.read(bytes, { cellNF: true });
     const notes: string[] = [];
     const pages: HTMLElement[] = [];
+    const labels: string[] = [];
     for (const ws of wb.worksheets) {
       if (ws.state !== 'visible') continue;
       pages.push(renderGrid(sheetToGrid(wb, ws, texts.Sheets[ws.name], notes), container));
+      labels.push(ws.name);
     }
-    return { pages, unit: 'sheet', notes };
+    return { pages, labels, unit: 'sheet', notes };
   },
 };

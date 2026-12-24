@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { currentBytes, type EditMode } from '@/app/edit-store';
 import { editStoreFor } from '@/app/edit-stores';
 import type { OpenDoc } from '@/app/store';
+import { CannotOpen } from '@/components/CannotOpen';
 import { Button } from '@/components/ui/button';
 import { renderersFor } from '@/engines/registry';
 import type { Renderer } from '@/engines/types';
@@ -82,11 +83,8 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
           />
         </div>
       ) : (
-        <div className="grid flex-1 place-items-center bg-neutral-100 p-6 text-center">
-          <div className="space-y-3">
-            <p className="text-2xl font-semibold">이 형식은 아직 볼 수 없어요</p>
-            <p className="text-lg text-neutral-500">{doc.format ? `.${doc.format} 파일` : '어떤 파일인지 알아보지 못했어요'}</p>
-          </div>
+        <div className="min-h-0 flex-1">
+          <CannotOpen bytes={doc.bytes} format={doc.format} />
         </div>
       )}
       {showBar && <EditBar core={edit} summary={<ui.Summary />} />}

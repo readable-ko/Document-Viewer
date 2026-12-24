@@ -57,3 +57,11 @@ test('지금 보는 쪽은 화면 위 3분의 1 선을 지난 마지막 쪽', ()
   assert.equal(currentPageIndex(tops, 400, 600), 1);
   assert.equal(currentPageIndex(tops, 1490, 600), 3);
 });
+
+test('낮은 쪽이 화면에 여럿 보여도, 끝까지 내리면 마지막 쪽이다', () => {
+  const slides = [0, 200, 400, 600, 800];
+  assert.equal(currentPageIndex(slides, 400, 600, 1000), 4);
+  assert.equal(currentPageIndex(slides, 300, 600, 1000), 2);
+  // 문서가 한 화면에 다 들어오면 첫 쪽이다
+  assert.equal(currentPageIndex([0, 200], 0, 600, 600), 0);
+});

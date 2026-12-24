@@ -74,11 +74,13 @@ export const sheetjsRenderer: Renderer = {
       notes.push('xlsx 테두리와 칸 색은 SheetJS 무료판이 읽지 않아 회색 선으로 대신 그림');
     }
     const pages: HTMLElement[] = [];
+    const labels: string[] = [];
     for (const name of wb.SheetNames) {
       const hidden = wb.Workbook?.Sheets?.find((s) => s.name === name)?.Hidden;
       if (hidden) continue;
       pages.push(renderGrid(sheetToGrid(name, wb.Sheets[name], styles?.sheets.get(name), styles?.xfCss ?? []), container));
+      labels.push(name);
     }
-    return { pages, unit: 'sheet', notes };
+    return { pages, labels, unit: 'sheet', notes };
   },
 };

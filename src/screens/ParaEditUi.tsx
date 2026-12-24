@@ -5,7 +5,7 @@ import type { ParaForEdit } from '@/engines/para-edit';
 import { EditTextarea } from './EditTextarea';
 import { MARK_COLORS, Swatch } from './EditUi';
 
-// 문단 고치기(한글, 워드)가 같이 쓰는 화면 조각들. EditSheet 안에 넣는다.
+// 문단 고치기(한글, 워드)가 같이 쓰는 화면 조각들. BottomSheet 안에 넣는다.
 
 const title = <DialogTitle className="text-xl font-semibold">고칠 글</DialogTitle>;
 

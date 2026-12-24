@@ -41,8 +41,10 @@ export function scrollToKeep(p: Point, scale: number, offset: Point, focal: Poin
 }
 
 // 쪽 위치 목록(위쪽 좌표, 오름차순)에서 지금 보고 있는 쪽 번호(0부터)를 고른다.
-// 화면 위에서 3분의 1 지점을 지난 마지막 쪽이 지금 쪽이다.
-export function currentPageIndex(pageTops: number[], viewportTop: number, viewportHeight: number): number {
+// 화면 위에서 3분의 1 지점을 지난 마지막 쪽이 지금 쪽이다. 맨 위에서는 첫 쪽, 끝까지 내렸으면 마지막 쪽이다.
+export function currentPageIndex(pageTops: number[], viewportTop: number, viewportHeight: number, contentHeight = Infinity): number {
+  if (viewportTop <= 0) return 0;
+  if (viewportTop + viewportHeight >= contentHeight - 1) return Math.max(0, pageTops.length - 1);
   const line = viewportTop + viewportHeight / 3;
   let index = 0;
   for (let i = 0; i < pageTops.length; i++) {
