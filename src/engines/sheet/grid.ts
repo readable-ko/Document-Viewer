@@ -135,29 +135,45 @@ export function layoutColumns(sheet: GridSheet, measure: MeasureText, widenText:
 const fontOf = (style: GridCell['style']) =>
   `${style['font-style'] ?? 'normal'} ${style['font-weight'] ?? 400} ${style['font-size'] ?? `${DEFAULT_FONT_PX}px`} ${style['font-family'] ?? '"맑은 고딕", sans-serif'}`;
 
-// 화면에 쓰는 글꼴로 글 폭을 재는 함수. 글꼴을 먼저 불러와야 다른 글꼴의 폭을 재지 않는다
-async function textMeasurer(sheet: GridSheet): Promise<MeasureText> {
+// 화면에 쓰는 글꼴로 글 폭을 재는 함수. 글꼴을 먼저 불러와야 다른 글꼴의 폭을 재지 않는다.
+// 캔버스는 브라우저에 따라 띄어쓰기 앞뒤 간격을 빼고 재서 화면보다 짧게 나온다. 띄어쓰기가 있으면 칸과 같은 글을 화면 밖에 놓고 잰다.
+// 숫자처럼 띄어쓰기가 없으면 캔버스로도 맞고 더 빠르다. 숫자가 수만 개인 시트가 많아서 나눠 둔다.
+// 확대가 걸리지 않게 문서 영역 바깥(body)에 둔다. 다 재면 remove 로 치운다
+async function textMeasurer(sheet: GridSheet): Promise<{ measure: MeasureText; remove: () => void }> {
   const fonts = new Set<string>();
   const styles = new Set<GridCell['style']>();
   for (const row of sheet.cells) for (const cell of row) if (cell && cell.text !== '') styles.add(cell.style);
   for (const style of styles) fonts.add(fontOf(style));
   await Promise.all([...fonts].map((font) => document.fonts.load(font, '가A1')));
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;contain:strict;visibility:hidden';
+  const probe = document.createElement('span');
+  host.appendChild(probe);
+  document.body.appendChild(host);
   const context = document.createElement('canvas').getContext('2d');
-  if (!context) return (text, style) => text.length * (parseFloat(style['font-size']) || DEFAULT_FONT_PX);
   // 기본값은 글자 폭을 반올림해서 화면보다 짧게 나올 때가 있다
-  context.textRendering = 'geometricPrecision';
+  if (context) context.textRendering = 'geometricPrecision';
   let current = '';
-  return (text, style) => {
+  const measure: MeasureText = (text, style) => {
     const font = fontOf(style);
-    if (font !== current) context.font = current = font;
-    return context.measureText(text).width;
+    if (font !== current) {
+      probe.style.cssText = `position:absolute;white-space:nowrap;font:${font}`;
+      if (context) context.font = font;
+      current = font;
+    }
+    if (context && !/\s/.test(text)) return context.measureText(text).width;
+    probe.textContent = text;
+    return probe.getBoundingClientRect().width;
   };
+  return { measure, remove: () => host.remove() };
 }
 
 export async function renderGrid(source: GridSheet, container: HTMLElement): Promise<HTMLElement> {
   // 표를 나눠 그리는 큰 시트에서는 글에 맞춰 열을 넓히지 않는다
   const starts = chunkStarts(source.cells);
-  const { colWidths, overhang } = layoutColumns(source, await textMeasurer(source), starts.length === 1);
+  const { measure, remove } = await textMeasurer(source);
+  const { colWidths, overhang } = layoutColumns(source, measure, starts.length === 1);
+  remove();
   const sheet: GridSheet = { ...source, colWidths };
   const section = document.createElement('section');
   section.className = 'sheet-page';
