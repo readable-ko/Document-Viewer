@@ -1,6 +1,7 @@
 // 시트 XML(xl/worksheets/sheetN.xml)을 문자열 그대로 다룬다.
 // 고친 행만 다시 쓰고 나머지 글자는 한 글자도 바꾸지 않는다. 엑셀이 모르는 내용을 잃지 않으려는 것이다.
 import { attr, escapeXml, stripInvalidXmlChars, unescapeXml } from '../ooxml.ts';
+import { replaceNumbers, shiftFormula } from './formula-numbers.ts';
 import { decodeCell, encodeCol } from './grid.ts';
 
 // 칸에 들어갈 값. 수식 결과의 타입(t 속성)도 이것으로 정한다
@@ -132,6 +133,32 @@ export function formulaResults(sheet: SheetXml): Map<string, XmlValue | null> {
   return out;
 }
 
+const FORMULA_RE = /<f\b([^>]*?)(?:\/>|>([\s\S]*?)<\/f>)/;
+
+// 칸마다의 수식 글. 아래로 채운 수식(공유 수식)은 첫 칸에만 글이 있어서 나머지 칸의 글을 만들어 준다. group 은 그 묶음의 번호다.
+// 배열 수식과 데이터 표는 칸 하나만 고칠 수 없어서 뺀다
+export function formulaTexts(sheet: SheetXml): Map<string, { text: string; group?: string }> {
+  const out = new Map<string, { text: string; group?: string }>();
+  const heads = new Map<string, { row: number; col: number; text: string }>();
+  for (const row of rows(sheet)) {
+    for (const p of row.parts) {
+      const f = p.kind === 'cell' ? FORMULA_RE.exec(p.raw) : null;
+      if (p.kind !== 'cell' || !f) continue;
+      const type = attr(f[1], 't') ?? 'normal';
+      const text = unescapeXml(f[2] ?? '');
+      const address = `${encodeCol(p.col)}${row.r}`;
+      if (type === 'normal' && text) out.set(address, { text });
+      if (type !== 'shared') continue;
+      const group = attr(f[1], 'si') ?? '';
+      if (text) heads.set(group, { row: row.r, col: p.col, text });
+      const head = heads.get(group);
+      const own = head && shiftFormula(head.text, row.r - head.row, p.col - head.col);
+      if (own) out.set(address, { text: own, group });
+    }
+  }
+  return out;
+}
+
 // 조건이 걸린 자동 필터의 범위("A1:D7"). 필터 단추만 있고 조건이 없으면 undefined
 export function activeFilterRef(sheet: SheetXml): string | undefined {
   const filter = /<autoFilter\b([^>]*[^/])>\s*<filterColumn\b/.exec(sheet.tail);
@@ -250,6 +277,37 @@ export function writeInput(sheet: SheetXml, ref: string, input: XmlValue | null)
     return `<c${base}${TYPE_ATTR[input.kind]}><v>${valueText(input)}</v></c>`;
   });
 }
+
+// 수식 안의 숫자만 바꾼다. formula 는 고친 수식 전체이고, 숫자 말고 다른 것이 다르면 거부한다.
+// 채운 수식의 칸이면 먼저 그 묶음을 풀어서 나머지 칸의 수식을 지킨다
+export function writeFormula(sheet: SheetXml, ref: string, formula: string): void {
+  const found = findCell(sheet, ref);
+  const tag = () => FORMULA_RE.exec(found?.cell.raw ?? '') ?? ['', '', ''];
+  if (attr(tag()[1], 't') === 'shared') splitGroup(sheet, attr(tag()[1], 'si') ?? '');
+  const [, attrs, text = ''] = tag();
+  const isPlain = text !== '' && (attr(attrs, 't') ?? 'normal') === 'normal';
+  const next = isPlain ? replaceNumbers(unescapeXml(text), formula) : undefined;
+  if (!found || next === undefined) throw new Error(`칸 ${ref} 의 수식은 숫자만 바꿀 수 있어요`);
+  found.cell.raw = withFormula(found.cell.raw, next);
+  found.row.dirty = true;
+  sheet.dirty = true;
+}
+
+// 같은 수식을 함께 쓰는 칸마다 자기 수식을 적는다
+function splitGroup(sheet: SheetXml, group: string): void {
+  const texts = formulaTexts(sheet);
+  for (const row of rows(sheet)) {
+    for (const p of row.parts) {
+      const own = p.kind === 'cell' ? texts.get(`${encodeCol(p.col)}${row.r}`) : undefined;
+      if (own?.group !== group) continue;
+      p.raw = withFormula(p.raw, own.text);
+      row.dirty = true;
+    }
+  }
+}
+
+const withFormula = (raw: string, text: string) =>
+  raw.replace(FORMULA_RE, (_, attrs: string) => `<f${removeAttrs(attrs, ['t', 'ref', 'si'])}>${escapeXml(text)}</f>`);
 
 // 다시 계산한 수식 결과. <f> 는 건드리지 않고 <v> 와 결과 타입만 바꾼다
 export function writeFormulaResult(sheet: SheetXml, ref: string, value: XmlValue): void {

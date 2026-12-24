@@ -85,6 +85,26 @@ test('AI 에 보낼 글도 옛 엑셀에서 뽑는다', async () => {
   assert.ok(text.split('\n').includes('2!A2: ① 플)제관공\t2!B2:4\t2!C2:241000\t2!D2=964000'), text);
 });
 
+// 을지 D2 의 B2*C2 를 같은 길이의 ((C2)*4) 로 바꾼 파일
+function xlsWithRate(): Uint8Array {
+  const xls = makeXls();
+  const product = [0x44, 1, 0, 1, 0xc0, 0x44, 1, 0, 2, 0xc0, 0x05];
+  const start = xls.findIndex((_, i) => product.every((byte, k) => xls[i + k] === byte));
+  assert.ok(start > 0);
+  xls.set([0x44, 1, 0, 2, 0xc0, 0x15, 0x1e, 4, 0, 0x05, 0x15], start);
+  return xls;
+}
+
+test('옛 엑셀도 수식 안의 숫자를 고친다', async () => {
+  await initEngines();
+  const xls = xlsWithRate();
+  assert.ok((await outlineSheets(xls)).text.includes('2!D2=964000 {=((C2)*4)}'));
+  const result = await applyCellEdits(xls, [{ at: { sheet: '을지', cell: 'D2' }, formula: '=((C2)*5)' }]);
+  const at = await load(result.bytes);
+  assert.deepEqual(at('을지', 'D2').value, { formula: '((C2)*5)', result: XLS_PRICE * 5 });
+  assert.deepEqual(at('갑지', 'B4').value, { formula: 'B3', result: XLS_TOTAL + XLS_PRICE });
+});
+
 test('옮기지 못하는 그림은 알려 준다', async () => {
   assert.deepEqual((await asXlsx(makeXls({ picture: true }))).lost, ['그림 1개']);
 });

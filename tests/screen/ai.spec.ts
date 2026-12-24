@@ -194,6 +194,29 @@ test('칸을 보러 창을 닫아도 적던 말과 AI 의 물음이 남고, 누�
   await expect(box(page)).toHaveValue('');
 });
 
+test('수식 안에 적힌 부가세율을 바꾸고, 되돌리면 돌아온다', async ({ page }) => {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('견적').addRows([
+    ['볼트', 320000], ['너트', 50000],
+    ['부가세 포함', { formula: 'ROUND((B1+B2)*1.1,0)', result: 407000 }],
+  ]);
+  const phone = await fakeAi(page, [answer({ B2: '100000', B3: '=ROUND((B1+B2)*1.12,0)' })]);
+  await openAsk(page, 'tmp.xlsx', new Uint8Array(await wb.xlsx.writeBuffer()));
+  await ask(page, '너트 2배로 바꾸고 부가세율 1.2배로 바꿔 줘');
+  await expect(changes(page)).toHaveCount(2);
+  expect(phone.sent[0]).toContain('B3=407000 {=ROUND((B1+B2)*1.1,0)}');
+  await expect(changes(page).nth(1)).toContainText('부가세 포함');
+  await expect(changes(page).nth(1)).toContainText('=ROUND((B1+B2)*1.12,0)');
+  await button(page, '2곳 바꾸기').click();
+  await expect(cell(page, '견적', 'B3')).toHaveText('470400'); // 420,000 x 1.12
+  await cell(page, '견적', 'B3').click();
+  await expect(page.getByLabel('수식', { exact: true })).toHaveText('=ROUND((B1+B2)*1.12,0)');
+  await expect(page.getByText('세율처럼 수식 안에 적힌 숫자는')).toBeVisible();
+  await button(page, '확인').click();
+  await button(page, '되돌리기').click();
+  await expect(cell(page, '견적', 'B3')).toHaveText('407000');
+});
+
 test('바뀔 곳이 틀리면 바꾸지 않고 다시 말할 수 있다', async ({ page }) => {
   await fakeAi(page, [answer({ '1!B2': '7' })]);
   await openAsk(page);

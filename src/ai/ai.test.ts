@@ -149,6 +149,72 @@ test('확인 화면에는 문서에 보이는 모양으로 적는다', async () 
   ]);
 });
 
+// 세율이 수식 안에 있는 견적서. prepare 로 시트나 수식을 더 넣는다
+async function outlineRates(formulas: Record<string, string>, prepare?: (wb: ExcelJS.Workbook) => void) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('견적');
+  ws.addRows([['품목', '금액'], ['너트', 50000]]);
+  Object.entries(formulas).forEach(([name, formula], i) => ws.addRow([name, { formula, result: 55000 + i }]));
+  ws.getColumn(2).numFmt = '#,##0';
+  prepare?.(wb);
+  const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+  return { bytes, outline: await outlineSheets(bytes) };
+}
+
+test('계산에 쓰는 숫자가 든 수식만 { } 로 적고, 그런 수식이 없으면 설명도 그대로다', async () => {
+  const { outline } = await outlineRates({ 부가세포함: 'ROUND(B2*1.1,0)', 소계: 'SUM(B2:B2)', 번호: 'B2+1' });
+  assert.equal(outline.text, 'A1:품목\tB1:금액\nA2:너트\tB2:50000\nA3:부가세포함\tB3=55000 {=ROUND(B2*1.1,0)}\nA4:소계\tB4=55001\nA5:번호\tB5=55002');
+  const { outline: plain } = await outlineRates({ 소계: 'SUM(B2:B2)', 번호: 'B2+1' });
+  assert.equal(plain.text, 'A1:품목\tB1:금액\nA2:너트\tB2:50000\nA3:소계\tB3=55000\nA4:번호\tB4=55001');
+  // 이 글로 정확도를 쟀다. 바꾸면 다시 잰다
+  assert.equal(plain.layout, [
+    '엑셀 문서다. 한 줄이 시트의 한 줄이고 칸은 탭으로 나뉜다. 자리는 칸 주소로 답한다(예: B2).',
+    '글이 없는 칸은 빈 칸이고, 빈 칸에도 넣을 수 있다.',
+    '숫자는 쉼표, 단위, % 없이 적는다. 숫자가 있던 칸에도 사용자가 말하면 "협의" 같은 글을 넣을 수 있다. 0.1 처럼 적힌 비율은 10% 를 뜻한다. 날짜는 2026-03-11 처럼 적는다.',
+  ].join('\n'));
+  assert.ok(outline.layout.startsWith(`${plain.layout}\n`));
+});
+
+test('너트 2배와 부가세율 1.2배를 한 번에 고치고 합계까지 다시 계산한다', async () => {
+  const { bytes, outline } = await outlineRates({ 부가세: 'ROUND(B2*10%,0)', 부가세포함: 'ROUND(B2*1.1,0)', 합계: 'B4' });
+  const checked = await checkAnswer(answer({ B2: '100000', B3: '=ROUND(B2*12%,0)', B4: '=ROUND( B2*1.12, 0 )' }), outline);
+  assert.equal(checked.kind, 'changes');
+  if (checked.kind !== 'changes') return;
+  assert.deepEqual(checked.changes[2], {
+    id: 'B4', place: 'B4 칸의 수식', label: '부가세포함', before: '=ROUND(B2*1.1,0)', after: '=ROUND(B2*1.12,0)',
+    shown: { before: '=ROUND(B2*1.1,0)', after: '=ROUND(B2*1.12,0)' }, edit: { at: { sheet: '견적', cell: 'B4' }, formula: '=ROUND(B2*1.12,0)' },
+  });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load((await applyCellEdits(bytes, checked.changes.map((c) => c.edit))).bytes.slice().buffer);
+  assert.deepEqual(['B2', 'B3', 'B4', 'B5'].map((cell) => wb.worksheets[0].getCell(cell).value), [
+    100000, { formula: 'ROUND(B2*12%,0)', result: 12000 }, { formula: 'ROUND(B2*1.12,0)', result: 112000 }, { formula: 'B4', result: 112000 },
+  ]);
+});
+
+test('수식 칸에는 숫자만 바꾼 수식만 받고, 바뀐 숫자가 없으면 되묻는다', async () => {
+  const { outline } = await outlineRates({ 부가세포함: 'ROUND(B2*1.1,0)', 소계: 'SUM(B2:B2)' });
+  for (const text of ['600000', '1.12', '=B2*1.12', '=ROUND(B1*1.12,0)', '=ROUND(B2*1.12,1)', '']) {
+    assert.deepEqual(await checkAnswer(answer({ B2: '100000', B3: text }), outline), { kind: 'rejected', problems: [{ id: 'B3', reason: '수식은 숫자만 바꿀 수 있어요' }] }, text);
+  }
+  assert.deepEqual(await checkAnswer(answer({ B4: '=SUM(B2:B3)' }), outline), { kind: 'rejected', problems: [{ id: 'B4', reason: '수식이 든 칸이라 고칠 수 없어요' }] });
+  assert.equal((await checkAnswer(answer({ B3: '=ROUND(B2*1.1,0)' }), outline)).kind, 'question');
+});
+
+test('숨긴 시트나 다른 파일이 적힌 수식은 보내지도 고치지도 않는다', async () => {
+  const hidden = { 가: "'원가'!A1*1.1", 나: 'INDIRECT("원가!A1")*1.1', 다: '[1]Sheet1!A1*1.1', 라: "'[1]거래처 단가'!A1*1.1" };
+  const { outline } = await outlineRates({ ...hidden, 마: '둘째!A1*1.1' }, (wb) => {
+    wb.addWorksheet('원가', { state: 'veryHidden' }).addRow([900]);
+    wb.addWorksheet('둘째').addRow([1]);
+  });
+  assert.equal(outline.text, '[1] 견적\n1!A1:품목\t1!B1:금액\n1!A2:너트\t1!B2:50000\n1!A3:가\t1!B3=55000\n1!A4:나\t1!B4=55001\n1!A5:다\t1!B5=55002\n1!A6:라\t1!B6=55003\n1!A7:마\t1!B7=55004 {=둘째!A1*1.1}\n[2] 둘째\n2!A1:1');
+  for (const [i, formula] of Object.values(hidden).entries()) {
+    const id = `1!B${i + 3}`;
+    assert.deepEqual(await checkAnswer(answer({ [id]: `=${formula.replace('1.1', '1.2')}` }), outline), { kind: 'rejected', problems: [{ id, reason: '수식이 든 칸이라 고칠 수 없어요' }] });
+  }
+  const checked = await checkAnswer(answer({ '1!B7': '=둘째!A1*1.2' }), outline);
+  assert.equal(checked.kind === 'changes' && checked.changes[0].place, '견적 B7 칸의 수식');
+});
+
 test('한글은 본문과 표 칸을 순서대로 적고, 수식이 든 문단은 =, 표의 빈 칸은 남긴다', async () => {
   const outline = await outlineHwp(testdata('hwp-form.hwp'));
   assert.equal(outline.text, [

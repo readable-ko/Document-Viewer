@@ -7,7 +7,7 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { initSync } from '@ironcalc/wasm';
-import { applyCellEdits, readCellForEdit, withFullCalcOnLoad, type CellEdit } from './edit.ts';
+import { applyCellEdits, readCellForEdit, withFullCalcOnLoad, type CellEdit, type CellInput } from './edit.ts';
 
 initSync({ module: readFileSync(new URL('../../../node_modules/@ironcalc/wasm/wasm_bg.wasm', import.meta.url)) });
 
@@ -178,7 +178,7 @@ async function subtotalBook(hide: 'none' | 'manual' | 'filter'): Promise<Uint8Ar
   return zip.generateAsync({ type: 'uint8array' });
 }
 
-async function subtotalResults(hide: 'none' | 'manual' | 'filter', input: CellEdit['input']) {
+async function subtotalResults(hide: 'none' | 'manual' | 'filter', input: CellInput) {
   const result = await applyCellEdits(await subtotalBook(hide), [{ at: at('B2', 'S'), input }]);
   assert.deepEqual(result.kept, []);
   const ws = (await readBack(result.bytes)).getWorksheet('S')!;
@@ -457,4 +457,97 @@ test('날짜로 보이는 칸만 날짜 칸으로 알려 준다', async () => {
     assert.equal(cell.editable && cell.date !== undefined, i < formats.length, [...formats, ...others][i]);
   }
   assert.deepEqual(await read('B1'), { editable: true, input: { kind: 'empty' }, display: '', multiline: false, date: { date1904: false } });
+});
+
+// 시트의 줄을 XML 로 적어 넣은 파일. ExcelJS 가 쓰지 못하는 수식 모양을 시험한다
+async function rawBook(rows: string): Promise<Uint8Array> {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('S');
+  const zip = await JSZip.loadAsync(await wb.xlsx.writeBuffer());
+  const path = 'xl/worksheets/sheet1.xml';
+  zip.file(path, (await zip.file(path)!.async('string')).replace(/<sheetData\/>/, () => `<sheetData>${rows}</sheetData>`));
+  return zip.generateAsync({ type: 'uint8array' });
+}
+const rawRows = async (bytes: Uint8Array) => /<sheetData>([\s\S]*)<\/sheetData>/.exec(await partText(bytes, 'xl/worksheets/sheet1.xml'))![1];
+const formulaEdit = (cell: string, formula: string): CellEdit => ({ at: at(cell, 'S'), formula });
+
+test('수식 안의 숫자를 바꾸면 그 수식만 달라지고 이어지는 칸까지 다시 계산한다', async () => {
+  const rows = (rate: string, first: number, second: number) =>
+    `<row r="1"><c r="A1"><v>1000</v></c><c r="B1" s="0"><f ca="1">IF(A1&lt;&gt;0,ROUND(A1*${rate},0),0)</f><v>${first}</v></c><c r="C1"><f>B1+1</f><v>${second}</v></c><c r="D1"><f>A1*1.1</f><v>1100</v></c></row>`;
+  const result = await applyCellEdits(await rawBook(rows('1.1', 1100, 1101)), [formulaEdit('B1', '=if(A1<>0, round(A1*1.12, 0), 0)')]);
+  assert.equal(await rawRows(result.bytes), rows('1.12', 1120, 1121));
+  assert.deepEqual([result.changed, result.stale, result.kept], [[at('B1', 'S')], [], []]);
+  assert.ok(result.recalculated.some((a) => a.cell === 'C1'));
+});
+
+// B 열은 아래로 채운 수식이다. "A4" 는 글자라 줄마다 달라지지 않는다. D 열은 다른 수식의 묶음이다
+const filledBook = () => rawBook([100, 200, 300, 400].map((n, i) => {
+  const r = i + 1;
+  const f = (si: number, col: string, text: string) => (i === 0 ? `<f t="shared" ref="${col}1:${col}4" si="${si}">${text}</f>` : `<f t="shared" si="${si}"/>`);
+  return `<row r="${r}"><c r="A${r}"><v>${n}</v></c><c r="B${r}">${f(0, 'B', 'IF(A1="A4",0,A1*1.1)')}<v>${n * 1.1}</v></c>` +
+    `${i === 0 ? '<c r="C1"><f>SUM(B1:B4)</f><v>1100</v></c>' : ''}<c r="D${r}">${f(1, 'D', 'A1*2')}<v>${n * 2}</v></c></row>`;
+}).join(''));
+const rated = (r: number, rate = '1.1') => `IF(A${r}="A4",0,A${r}*${rate})`;
+
+async function filledResult(bytes: Uint8Array) {
+  const ws = (await readBack(bytes)).getWorksheet('S')!;
+  const column = (col: string) => [1, 2, 3, 4].map((r) => ws.getCell(`${col}${r}`));
+  return { formulas: column('B').map((c) => c.formula), values: column('B').map((c) => Math.round(Number(c.result))), total: ws.getCell('C1').result, others: column('D').map((c) => c.formula) };
+}
+
+test('아래로 채운 수식은 어느 칸의 숫자를 바꿔도 나머지 칸이 그대로다', async () => {
+  const others = ['A1*2', 'A2*2', 'A3*2', 'A4*2'];
+  const first = await applyCellEdits(await filledBook(), [formulaEdit('B1', `=${rated(1, '1.2')}`)]);
+  assert.deepEqual(await filledResult(first.bytes), {
+    formulas: [rated(1, '1.2'), rated(2), rated(3), rated(4)], values: [120, 220, 330, 440], total: 1110, others,
+  });
+  const middle = await applyCellEdits(await filledBook(), [formulaEdit('B3', `=${rated(3, '1.2')}`)]);
+  assert.deepEqual(await filledResult(middle.bytes), {
+    formulas: [rated(1), rated(2), rated(3, '1.2'), rated(4)], values: [110, 220, 360, 440], total: 1130, others,
+  });
+  assert.deepEqual(middle.recalculated.map((a) => a.cell).sort(), ['B3', 'C1']);
+  // 다른 묶음은 파일에서도 그대로 묶여 있다
+  assert.match(await rawRows(middle.bytes), /<c r="D2"><f t="shared" si="1"\/>/);
+});
+
+test('채운 수식을 한 번에 모두 바꾸고, 예전 모양으로 보관한 고침과 섞어 두 번 적용해도 같다', async () => {
+  const original = await filledBook();
+  // 1.7 이 보관한 모양이다
+  const draft = JSON.parse('[{"at":{"sheet":"S","cell":"A1"},"input":{"kind":"number","value":1000}}]') as CellEdit[];
+  const edits = [...draft, ...[1, 2, 3, 4].map((r) => formulaEdit(`B${r}`, `=${rated(r, '1.2')}`)), formulaEdit('B2', `=${rated(2, '1.5')}`)];
+  const { bytes, changed } = await applyCellEdits(original, edits);
+  const { formulas, values, total } = await filledResult(bytes);
+  assert.deepEqual(formulas, [rated(1, '1.2'), rated(2, '1.5'), rated(3, '1.2'), rated(4, '1.2')]);
+  assert.deepEqual([values, total], [[1200, 300, 360, 480], 2340]);
+  assert.deepEqual(changed.map((a) => a.cell), ['A1', 'B1', 'B2', 'B3', 'B4']);
+  assert.deepEqual((await applyCellEdits(original, edits)).bytes, bytes);
+});
+
+test('시트 이름이 든 채운 수식은 옮길 답을 모르므로 묶음 전체를 고치지 않는다', async () => {
+  const original = await rawBook('<row r="1"><c r="A1"><v>10</v></c><c r="B1"><f t="shared" ref="B1:B2" si="0">S!A1*1.1</f><v>11</v></c></row><row r="2"><c r="B2"><f t="shared" si="0"/><v>0</v></c></row>');
+  for (const r of [1, 2]) await assert.rejects(applyCellEdits(original, [formulaEdit(`B${r}`, `=S!A${r}*1.2`)]), /숫자만/);
+});
+
+test('새 함수 앞의 _xlfn. 은 파일에 남는다', async () => {
+  const shared = await rawBook('<row r="1"><c r="A1"><v>10</v></c><c r="B1"><f t="shared" ref="B1:B2" si="0">_xlfn.IFS(A1&gt;0,A1*1.1)</f><v>11</v></c></row>' +
+    '<row r="2"><c r="A2"><v>20</v></c><c r="B2"><f t="shared" si="0"/><v>22</v></c></row>');
+  const { bytes } = await applyCellEdits(shared, [formulaEdit('B2', '=IFS(A2>0,A2*1.2)')]);
+  assert.deepEqual([...(await rawRows(bytes)).matchAll(/<f>(.*?)<\/f>/g)].map((m) => m[1]), ['_xlfn.IFS(A1&gt;0,A1*1.1)', '_xlfn.IFS(A2&gt;0,A2*1.2)']);
+});
+
+test('숫자 말고 다른 것을 바꾼 수식, 배열 수식, 데이터 표, 수식이 아닌 칸은 거부한다', async () => {
+  const original = await rawBook('<row r="1"><c r="A1"><v>10</v></c><c r="B1"><f>A1*1.1</f><v>11</v></c><c r="C1"><f t="array" ref="C1:C2">A1:A2*1.1</f><v>11</v></c>' +
+    '<c r="D1"><f t="dataTable" ref="D1:D2" dt2D="0" dtr="0" r1="A1"/><v>1</v></c></row>');
+  for (const [cell, formula] of [['B1', '=A1*1.1+1'], ['B1', '=A2*1.1'], ['B1', '12'], ['C1', '=A1:A2*1.2'], ['D1', '=A1*1.1'], ['A1', '=A1*1.1'], ['E9', '=A1*1.1']]) {
+    await assert.rejects(applyCellEdits(original, [formulaEdit(cell, formula)]), /숫자만/, `${cell} ${formula}`);
+  }
+});
+
+test('고친 수식을 계산하지 못하면 그 칸과 이어지는 칸을 예전 값으로 알린다', async () => {
+  const original = await rawBook('<row r="1"><c r="A1"><v>10</v></c><c r="B1"><f>IF(TODAY()&gt;0,A1*1.1,0)</f><v>11</v></c><c r="C1"><f>B1*2</f><v>22</v></c><c r="D1"><f>A1*1.1</f><v>11</v></c></row>');
+  const uncomputed = await applyCellEdits(original, [formulaEdit('B1', '=IF(TODAY()>0,A1*1.2,0)')]);
+  assert.deepEqual(uncomputed.stale.map((a) => a.cell).sort(), ['B1', 'C1']);
+  // 다른 수식을 고치면 관계없는 칸은 알리지 않는다
+  const other = await applyCellEdits(original, [formulaEdit('D1', '=A1*1.2')]);
+  assert.deepEqual([other.stale, other.recalculated.map((a) => a.cell)], [[], ['D1']]);
 });

@@ -10,11 +10,11 @@ export type FormulaNode = {
 };
 
 // 못 계산한 수식이라도 고친 칸과 관계가 없으면 저장된 값이 그대로 맞다.
-// 고친 칸을 읽는데 계산하지 못한 수식과, 그 결과를 이어받은 수식만 돌려준다
+// 고친 칸을 읽거나 스스로 고쳐졌는데 계산하지 못한 수식과, 그 결과를 이어받은 수식만 돌려준다
 export function findStale<T extends FormulaNode>(nodes: T[], edited: PlacedArea[]): Set<T> {
   if (!nodes.some((n) => n.kept)) return new Set();
   const touched = dependentsOf(edited, nodes);
-  const roots = nodes.filter((n) => n.kept && (n.sources === 'unknown' || touched.has(n)));
+  const roots = nodes.filter((n) => n.kept && (n.sources === 'unknown' || touched.has(n) || edited.some((e) => overlaps(n.output, e))));
   return new Set([...roots, ...dependentsOf(roots.map((n) => n.output), nodes)]);
 }
 

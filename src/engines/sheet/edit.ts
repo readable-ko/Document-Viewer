@@ -4,13 +4,14 @@
 import type JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { attr, openOoxml, readPart, readRelationships, unescapeXml, writePart } from '../ooxml.ts';
+import { HIDDEN_PREFIX } from './formula-numbers.ts';
 import { encodeCol } from './grid.ts';
 import { formatDbNum } from './korean-number.ts';
 import { asXlsx } from './xls-to-xlsx.ts';
 import { recalculate, type DefinedName, type SavedSheet } from './recalc.ts';
 import {
-  activeFilterRef, filledCells, formulaResults, hiddenColumns, mergedRanges, parseSheet, readCell, serializeSheet, textOf,
-  writeFormulaResult, writeInput, type CellRead, type SheetXml, type XmlValue,
+  activeFilterRef, filledCells, formulaResults, formulaTexts, hiddenColumns, mergedRanges, parseSheet, readCell, serializeSheet, textOf,
+  writeFormula, writeFormulaResult, writeInput, type CellRead, type SheetXml, type XmlValue,
 } from './sheet-xml.ts';
 
 export type CellAddress = { sheet: string; cell: string }; // 시트 이름, "F12"
@@ -18,7 +19,11 @@ export type CellInput =
   | { kind: 'number'; value: number }
   | { kind: 'text'; value: string }
   | { kind: 'empty' };
-export type CellEdit = { at: CellAddress; input: CellInput };
+// 고치다 만 내용으로 휴대폰에 보관된다. 모양을 바꾸면 보관된 것을 열지 못한다
+export type CellEdit =
+  | { at: CellAddress; input: CellInput }
+  // 수식 안의 숫자만 바꾼다. formula 는 "=ROUND(D5*1.12,0)" 처럼 고친 수식 전체다
+  | { at: CellAddress; formula: string };
 export type CellForEdit =
   // multiline 은 엑셀에서 줄을 바꿔 적는 칸(자동 줄 바꿈이 켜졌거나 이미 줄바꿈이 있는 글자 칸)이다
   // date 는 날짜로 보이는 칸(시각까지 보이는 칸은 뺀다)에만 있다. date1904 는 날을 1904년부터 세는 파일인지다
@@ -39,7 +44,7 @@ export type ListedCell = {
   cell: string; // "F12"
   input: CellInput; // 수식 칸이면 파일에 저장된 결과
   date?: { date1904: boolean };
-  formula: boolean; // 수식 칸은 고칠 수 없다
+  formula?: string; // 수식 칸에만 있다. "=SUM(B2:B4)" 모양이고, 배열 수식과 데이터 표는 비어 있다
 };
 export type ListedSheet = {
   name: string;
@@ -150,13 +155,16 @@ export async function listSheets(bytes: Uint8Array): Promise<ListedSheet[]> {
   const listed: ListedSheet[] = [];
   for (const { name, path, hidden, index } of book.sheets) {
     const sheet = parseSheet(await readPart(book.zip, path));
+    const formulas = formulaTexts(sheet);
     const rows: ListedSheet['rows'] = [];
     for (const { row, hidden: hiddenRow, cells } of filledCells(sheet)) {
       const out: ListedCell[] = [];
       for (const { col, read } of cells) {
         const v = read.value;
         const input: CellInput = !v ? { kind: 'empty' } : v.kind === 'number' ? v : { kind: 'text', value: plainText(v, strings) };
-        out.push({ cell: `${encodeCol(col)}${row}`, input, formula: read.formula, ...((await isDate(read.style)) ? { date } : {}) });
+        const cell = `${encodeCol(col)}${row}`;
+        const text = formulas.get(cell)?.text.replace(HIDDEN_PREFIX, '');
+        out.push({ cell, input, ...(read.formula && { formula: text ? `=${text}` : '' }), ...((await isDate(read.style)) ? { date } : {}) });
       }
       if (out.length > 0) rows.push({ row, hidden: hiddenRow, cells: out });
     }
@@ -271,7 +279,8 @@ export async function applyCellEdits(original: Uint8Array, edits: CellEdit[]): P
   const changed = new Map<string, CellAddress>();
   for (const edit of edits) {
     const { sheet } = await sheetAt(edit.at.sheet);
-    writeInput(sheet, edit.at.cell, toXmlInput(edit.input));
+    if ('formula' in edit) writeFormula(sheet, edit.at.cell, edit.formula);
+    else writeInput(sheet, edit.at.cell, toXmlInput(edit.input));
     changed.set(key(edit.at), { sheet: edit.at.sheet, cell: edit.at.cell.toUpperCase() });
   }
 

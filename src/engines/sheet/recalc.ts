@@ -34,7 +34,7 @@ const VOLATILE = /\b(TODAY|NOW|RAND|RANDBETWEEN|RANDARRAY|OFFSET|INDIRECT|CELL|I
 // 어느 칸을 읽는지 수식만 보고는 알 수 없는 함수
 const INDIRECT = /\b(OFFSET|INDIRECT)\s*\(/i;
 // [1]시트!A1 처럼 다른 통합문서를 가리키는 참조
-const EXTERNAL = /\[\d+\]/;
+export const EXTERNAL = /\[\d+\]/;
 // 한글판 엑셀에서 결과가 달라지는 함수(한글을 2바이트로 세거나 ₩ 를 붙인다)
 const KOREAN_ONLY = new Set(['DOLLAR', 'LENB', 'LEFTB', 'RIGHTB', 'MIDB', 'FINDB', 'SEARCHB', 'REPLACEB']);
 // 다른 소계에 다시 더하지 않는 칸

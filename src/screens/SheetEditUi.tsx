@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { CellAddress, EditResult } from '@/engines/sheet/edit';
 import { asXlsx } from '@/engines/sheet/xls-to-xlsx';
+import { hasAdjustableNumber } from '@/engines/sheet/formula-numbers';
 import { MentionButton } from './AiUi';
 import { EditTextarea } from './EditTextarea';
 import { MARK_COLORS, Swatch, type EditorUi } from './EditUi';
@@ -142,6 +143,9 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
           <p className="rounded-xl bg-neutral-100 px-4 py-3 text-2xl leading-snug break-all select-text" aria-label="수식">
             {cell.formula}
           </p>
+        )}
+        {cell.reason === 'formula' && hasAdjustableNumber(cell.formula) && (
+          <p className="text-lg leading-relaxed text-neutral-700">세율처럼 수식 안에 적힌 숫자는 “AI에게 말로 고치기”로 바꿀 수 있어요.</p>
         )}
         {isStale && (
           <p className="text-xl leading-relaxed text-red-700">

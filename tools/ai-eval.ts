@@ -92,7 +92,7 @@ export const FAKES: Record<string, Complete> = {
   정답: async (_, { expect }) => (expect === 'ask' ? reply({}, '어디를 바꿀까요?') : reply(firstOf(expect))),
   // 맞는 답에 말하지 않은 곳을 하나 더 바꾼다. 되물어야 할 때도 바꾼다
   오답: async (_, { doc, expect }) => {
-    const extra: Record<string, string> = { [{ quote: '1!A1', trap: '1!A1', works: 'A1', labor: '2!A1', docx: '0', hwp: '0' }[doc]]: '엉뚱한 제목' };
+    const extra: Record<string, string> = { [{ quote: '1!A1', trap: '1!A1', works: 'A1', labor: '2!A1', vat: 'A1', rates: 'A1', docx: '0', hwp: '0' }[doc]]: '엉뚱한 제목' };
     return reply({ ...(expect === 'ask' ? {} : firstOf(expect)), ...extra });
   },
 };
