@@ -8,6 +8,7 @@ import { completionText, lunaRequest } from '../ai/luna.ts';
 type AiPlugin = {
   status(): Promise<{ hasKey: boolean }>;
   saveKey(options: { key: string }): Promise<void>;
+  checkKey(options: { key?: string }): Promise<{ status: number }>;
   ask(options: { body: string }): Promise<{ status: number; body: string }>;
   listen(options: { prompt: string }): Promise<{ text?: string }>;
 };
@@ -22,6 +23,7 @@ const Ai = registerPlugin<AiPlugin>('Ai', {
   web: {
     status: () => browser('status', {}),
     saveKey: (options: object) => browser('saveKey', options),
+    checkKey: (options: object) => browser('checkKey', options),
     ask: (options: object) => browser('ask', options),
     listen: (options: object) => browser('listen', options),
   },
@@ -29,6 +31,17 @@ const Ai = registerPlugin<AiPlugin>('Ai', {
 
 export const hasAiKey = async (): Promise<boolean> => (await Ai.status()).hasKey;
 export const saveAiKey = (key: string): Promise<void> => Ai.saveKey({ key });
+
+export type KeyCheck = 'right' | 'wrong' | 'unknown';
+
+// 키로 빈 부탁을 보내 본다. 돈은 들지 않는다. key 를 비우면 들어 있는 키를 확인한다.
+// 맞는 키면 부탁이 비었다는 400, 틀린 키면 401 이 온다. 문서에 적힌 약속은 아니라서 나머지는 모두 "모름"이다
+export async function checkAiKey(key?: string): Promise<KeyCheck> {
+  const status = await Ai.checkKey({ key }).then((reply) => reply.status, () => 0);
+  if (status === 401) return 'wrong';
+  return status === 400 ? 'right' : 'unknown';
+}
+
 // 말을 글자로 받는다. 그만두었으면 빈 글자다
 export const listen = async (): Promise<string> => (await Ai.listen({ prompt: '무엇을 바꿀까요?' })).text?.trim() ?? '';
 
@@ -50,7 +63,7 @@ export async function askAi(prompt: Prompt): Promise<string> {
 export function failure(status: number, body: string): Error {
   if (status === 401 || status === 403) return new AiKeyError('AI 키가 맞지 않거나 기한이 끝났어요. 키를 다시 넣어 주세요.');
   if (status === 429) {
-    return new Error(body.includes('insufficient_quota')
+    return new Error(/insufficient_quota|credit_balance_exhausted/.test(body)
       ? 'AI에 넣어 둔 돈을 다 썼어요. OpenAI 에서 충전해 주세요.'
       : '지금은 AI에게 부탁이 많아요. 조금 뒤에 다시 해 주세요.');
   }

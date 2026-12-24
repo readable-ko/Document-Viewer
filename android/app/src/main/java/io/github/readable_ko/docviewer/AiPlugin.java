@@ -47,6 +47,7 @@ public class AiPlugin extends Plugin {
     private static final String SAVED = "sealed";
     // 생각하는 시간까지 기다린다. 시험에서 가장 오래 걸린 답은 6초 안쪽이었다
     private static final int READ_TIMEOUT_MS = 60_000;
+    private static final int CHECK_TIMEOUT_MS = 10_000;
 
     private final ExecutorService io = Executors.newCachedThreadPool();
 
@@ -80,34 +81,42 @@ public class AiPlugin extends Plugin {
             call.reject("body가 필요해요");
             return;
         }
-        io.execute(() -> {
-            String key = readKey();
-            if (key == null) {
-                call.resolve(new JSObject().put("status", 401).put("body", ""));
-                return;
+        io.execute(() -> post(call, readKey(), body, READ_TIMEOUT_MS));
+    }
+
+    /** 빈 부탁을 보내 키가 맞는지 본다. key 가 없으면 들어 있는 키를 쓴다. 상태 번호의 뜻은 웹 쪽이 읽는다 */
+    @PluginMethod
+    public void checkKey(PluginCall call) {
+        String typed = call.getString("key");
+        io.execute(() -> post(call, typed == null ? readKey() : typed, "{}", CHECK_TIMEOUT_MS));
+    }
+
+    private static void post(PluginCall call, String key, String body, int readTimeout) {
+        if (key == null) {
+            call.resolve(new JSObject().put("status", 401).put("body", ""));
+            return;
+        }
+        HttpURLConnection http = null;
+        try {
+            http = (HttpURLConnection) new URL(ENDPOINT).openConnection();
+            http.setInstanceFollowRedirects(false); // 키가 다른 주소로 따라가지 않게 한다
+            http.setConnectTimeout(Math.min(15_000, readTimeout));
+            http.setReadTimeout(readTimeout);
+            http.setRequestMethod("POST");
+            http.setDoOutput(true);
+            http.setRequestProperty("Content-Type", "application/json");
+            http.setRequestProperty("Authorization", "Bearer " + key);
+            try (OutputStream out = http.getOutputStream()) {
+                out.write(body.getBytes(StandardCharsets.UTF_8));
             }
-            HttpURLConnection http = null;
-            try {
-                http = (HttpURLConnection) new URL(ENDPOINT).openConnection();
-                http.setInstanceFollowRedirects(false); // 키가 다른 주소로 따라가지 않게 한다
-                http.setConnectTimeout(15_000);
-                http.setReadTimeout(READ_TIMEOUT_MS);
-                http.setRequestMethod("POST");
-                http.setDoOutput(true);
-                http.setRequestProperty("Content-Type", "application/json");
-                http.setRequestProperty("Authorization", "Bearer " + key);
-                try (OutputStream out = http.getOutputStream()) {
-                    out.write(body.getBytes(StandardCharsets.UTF_8));
-                }
-                int status = http.getResponseCode();
-                InputStream in = status < 400 ? http.getInputStream() : http.getErrorStream();
-                call.resolve(new JSObject().put("status", status).put("body", in == null ? "" : readAll(in)));
-            } catch (Exception e) {
-                call.reject("연결하지 못했어요");
-            } finally {
-                if (http != null) http.disconnect();
-            }
-        });
+            int status = http.getResponseCode();
+            InputStream in = status < 400 ? http.getInputStream() : http.getErrorStream();
+            call.resolve(new JSObject().put("status", status).put("body", in == null ? "" : readAll(in)));
+        } catch (Exception e) {
+            call.reject("연결하지 못했어요");
+        } finally {
+            if (http != null) http.disconnect();
+        }
     }
 
     /**

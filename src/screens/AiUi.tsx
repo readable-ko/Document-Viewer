@@ -1,7 +1,7 @@
-import { Mic, Sparkles } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Eye, EyeOff, KeyRound, Mic, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import type { AiChange } from '@/ai/answer';
-import { agree, hasAgreed, hasAiKey, listen, saveAiKey } from '@/app/ai';
+import { agree, checkAiKey, hasAgreed, hasAiKey, listen, saveAiKey } from '@/app/ai';
 import { interceptBack } from '@/app/back-button';
 import type { EditCore, EditMode } from '@/app/edit-store';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -46,7 +46,7 @@ function SetupSheet({ open, onClose, children }: { open: boolean; onClose: () =>
   return <BottomSheet open={open} onClose={onClose}>{open && children}</BottomSheet>;
 }
 
-// 첫 화면의 "AI 설정". 키를 바꾸거나 지운다
+// 첫 화면과 부탁하는 창의 "AI 설정". 키를 확인하고 바꾸거나 지운다
 export function AiSettings({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   useEffect(() => {
@@ -82,47 +82,119 @@ function Consent({ onAgree, onClose }: { onAgree: () => void; onClose: () => voi
   );
 }
 
+// 입력칸에 다른 키가 적혀 있을 수도 있으므로 어느 키 이야기인지 밝힌다
+const STORED_KEY_NOTE = {
+  right: '들어 있는 키는 맞는 키예요.',
+  wrong: '들어 있는 키는 OpenAI가 모르는 키예요. 새 키를 넣어 주세요.',
+  unknown: '들어 있는 키를 지금은 확인하지 못했어요. 인터넷이 되는지 보고 다시 해 주세요.',
+};
+
+type KeyStep =
+  | { kind: 'typing'; note: string | null; good?: boolean }
+  | { kind: 'checking' }
+  | { kind: 'saved'; note: string };
+
 function KeyForm({ hasKey, onSaved, onClose }: { hasKey: boolean; onSaved: () => void; onClose: () => void }) {
   const [key, setKey] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const save = (value: string) => saveAiKey(value).then(onSaved, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  const [shown, setShown] = useState(false);
+  const [step, setStep] = useState<KeyStep>({ kind: 'typing', note: null });
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
+  const checking = step.kind === 'checking';
+  const store = async (value: string, done: () => void) => {
+    try {
+      await saveAiKey(value);
+      done();
+    } catch (e) {
+      setStep({ kind: 'typing', note: e instanceof Error ? e.message : String(e) });
+    }
+  };
 
+  // 넣기 전에 확인해서, 잘못 붙여 넣은 키가 쓰던 키를 덮지 않게 한다
+  const submit = async () => {
+    const typed = key.replace(/\s/g, '');
+    if (!/^sk-[\w-]{20,}$/.test(typed)) {
+      setStep({ kind: 'typing', note: 'sk- 로 시작하는 OpenAI 키를 통째로 붙여 넣어 주세요' });
+      return;
+    }
+    setStep({ kind: 'checking' });
+    const result = await checkAiKey(typed);
+    if (!open.current) return;
+    if (result === 'wrong') setStep({ kind: 'typing', note: `적은 키는 OpenAI가 모르는 키라서 넣지 않았어요. 빠지거나 더 들어간 글자가 없는지 봐 주세요.${hasKey ? ' 들어 있던 키는 그대로 있어요.' : ''}` });
+    else {
+      await store(typed, () => setStep({
+        kind: 'saved',
+        note: result === 'right' ? '맞는 키예요. 넣어 두었어요.' : '키를 넣어 두었어요. 맞는지는 확인하지 못했어요.',
+      }));
+    }
+  };
+  const checkStored = async () => {
+    setStep({ kind: 'checking' });
+    const result = await checkAiKey();
+    setStep({ kind: 'typing', note: STORED_KEY_NOTE[result], good: result === 'right' });
+  };
+
+  if (step.kind === 'saved') {
+    return (
+      <>
+        <DialogTitle className={title}>AI 설정</DialogTitle>
+        <DialogDescription role="status" className="text-xl leading-relaxed text-neutral-900">{step.note}</DialogDescription>
+        <Button type="button" onClick={onSaved} className="h-14 w-full text-xl">확인</Button>
+      </>
+    );
+  }
+
+  const field = {
+    'aria-label': 'OpenAI API 키',
+    placeholder: 'sk-...',
+    autoComplete: 'off',
+    value: key,
+    disabled: checking,
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      setKey(e.target.value);
+      setStep({ kind: 'typing', note: null });
+    },
+  };
   return (
     <form
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        const typed = key.trim();
-        if (/^sk-[\w-]{20,}$/.test(typed)) void save(typed);
-        else setError('sk- 로 시작하는 OpenAI 키를 통째로 붙여 넣어 주세요');
+        void submit();
       }}
       className="edit-form"
     >
       <DialogTitle className={title}>AI 설정</DialogTitle>
       <DialogDescription className="text-lg leading-relaxed text-neutral-600">
         {hasKey ? 'AI 키가 들어 있어요. 바꾸려면 새 키를 넣으세요.' : 'AI로 고치려면 OpenAI API 키가 필요해요. 쓴 만큼 키 주인에게 돈이 나가요.'}
-        {' '}키는 이 휴대폰에만 잠가서 보관해요.
+        {' '}키는 이 휴대폰에만 잠가서 보관하고, 맞는 키인지 OpenAI에 물어봐요.
       </DialogDescription>
-      <input
-        type="password"
-        aria-label="OpenAI API 키"
-        placeholder="sk-..."
-        autoComplete="off"
-        value={key}
-        onChange={(e) => {
-          setKey(e.target.value);
-          setError(null);
-        }}
-        className="h-16 w-full rounded-xl border-2 border-neutral-400 px-4 text-2xl outline-none focus:border-blue-600"
-      />
-      {error && <p role="status" className="text-lg text-red-700">{error}</p>}
+      {shown
+        ? <textarea {...field} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field-sizing-content min-h-16 w-full resize-none rounded-xl border-2 border-neutral-400 px-4 py-3 font-mono text-xl break-all outline-none focus:border-blue-600" />
+        : <input {...field} type="password" className="h-16 w-full rounded-xl border-2 border-neutral-400 px-4 text-2xl outline-none focus:border-blue-600" />}
+      <Button type="button" variant="ghost" onClick={() => setShown(!shown)} className="h-12 self-start gap-2 text-lg">
+        {shown ? <EyeOff className="size-6" /> : <Eye className="size-6" />}
+        {shown ? '키 가리기' : '키 보기'}
+      </Button>
+      {checking && <p role="status" className="text-lg text-neutral-700">맞는 키인지 확인하고 있어요…</p>}
+      {step.kind === 'typing' && step.note && (
+        <p role="status" className={`text-lg ${step.good ? 'text-green-800' : 'text-red-700'}`}>{step.note}</p>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Button type="button" variant="outline" onClick={onClose} className="h-14 text-xl">닫기</Button>
-        <Button type="submit" className="h-14 text-xl">키 넣기</Button>
+        <Button type="submit" disabled={checking} className="h-14 text-xl">키 넣기</Button>
       </div>
       {hasKey && (
-        <Button type="button" variant="ghost" onClick={() => void save('')} className="h-12 w-full text-lg text-red-700">
-          들어 있는 키 지우기
-        </Button>
+        <div className="space-y-2 border-t pt-3">
+          <Button type="button" variant="outline" disabled={checking} onClick={() => void checkStored()} className="h-14 w-full text-lg">
+            들어 있는 키 확인하기
+          </Button>
+          <Button type="button" variant="ghost" disabled={checking} onClick={() => void store('', onSaved)} className="h-12 w-full text-lg text-red-700">
+            들어 있는 키 지우기
+          </Button>
+        </div>
       )}
     </form>
   );
@@ -152,6 +224,13 @@ function AskForm({ core, mode }: { core: EditCore; mode: Extract<EditMode<unknow
     setMicError(null);
     void core.sendAsk(value);
   };
+  // 키가 틀렸다는 답을 받으면 그 글 바로 아래에, 아니면 맨 아래에 둔다
+  const settings = (
+    <Button type="button" variant="outline" onClick={() => setKeyOpen(true)} className="h-14 w-full gap-2 text-lg">
+      <KeyRound className="size-6" />
+      AI 설정 열기
+    </Button>
+  );
 
   return (
     <>
@@ -165,9 +244,7 @@ function AskForm({ core, mode }: { core: EditCore; mode: Extract<EditMode<unknow
         <DialogTitle className={title}>AI에게 말로 고치기</DialogTitle>
         <DialogDescription className="text-lg text-neutral-600">예: 볼트 수량을 200개로 바꿔 줘</DialogDescription>
         {message && <p role="status" className="rounded-xl bg-amber-50 p-4 text-xl leading-relaxed whitespace-pre-wrap">{message}</p>}
-        {mode.kind === 'ask' && mode.needsKey && (
-          <Button type="button" variant="outline" onClick={() => setKeyOpen(true)} className="h-14 w-full text-lg">AI 설정 열기</Button>
-        )}
+        {mode.kind === 'ask' && mode.needsKey && settings}
         {waiting ? (
           <p role="status" className="flex items-center gap-3 rounded-xl bg-neutral-100 p-4 text-xl">
             <span className="size-7 shrink-0 animate-spin rounded-full border-4 border-neutral-300 border-t-neutral-800" />
@@ -201,6 +278,7 @@ function AskForm({ core, mode }: { core: EditCore; mode: Extract<EditMode<unknow
           <Button type="submit" disabled={!text.trim()} className="h-14 text-xl">보내기</Button>
         </div>
       )}
+      {mode.kind === 'ask' && !mode.needsKey && settings}
     </form>
     {/* 부탁하는 form 안에 두면 키 넣기의 submit 이 올라와 부탁까지 보낸다 */}
     <AiSettings open={keyOpen} onClose={closeKey} />
