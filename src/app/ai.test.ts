@@ -12,6 +12,7 @@ test('키가 틀렸을 때만 키를 다시 넣게 하고, 서버가 준 글은 
 
 test('돈이 떨어진 것과 잠깐 붐비는 것을 나눠 알린다', () => {
   assert.match(failure(429, '{"error":{"code":"insufficient_quota"}}').message, /충전/);
+  assert.match(failure(429, '{"error":{"code":"credit_balance_exhausted"}}').message, /충전/);
   assert.match(failure(429, '{"error":{"code":"rate_limit_exceeded"}}').message, /조금 뒤/);
 });
 

@@ -12,7 +12,8 @@ const answer = (changes: Record<string, string>, question = '') => ({
 });
 
 async function fakeAi(page: Page, replies: { status: number; body: string }[], { ready = true, heard = '', wait = Promise.resolve() } = {}) {
-  const phone = { key: ready ? KEY : '', sent: [] as string[] };
+  // check 는 키를 확인할 때 OpenAI 가 줄 상태 번호다. 맞는 키는 400(빈 부탁), 틀린 키는 401, 0 은 연결 안 됨
+  const phone = { key: ready ? KEY : '', sent: [] as string[], check: 400, checked: [] as (string | undefined)[] };
   if (ready) await page.evaluate(() => localStorage.setItem('ai-agreed-1', 'test'));
   await page.route('**/__native/ai/*', async (route) => {
     const options = route.request().postDataJSON() as { key?: string; body?: string };
@@ -21,6 +22,10 @@ async function fakeAi(page: Page, replies: { status: number; body: string }[], {
     if (method === 'saveKey') {
       phone.key = options.key ?? '';
       return route.fulfill({ json: {} });
+    }
+    if (method === 'checkKey') {
+      phone.checked.push(options.key);
+      return phone.check === 0 ? route.abort() : route.fulfill({ json: { status: phone.check } });
     }
     if (method === 'listen') return route.fulfill({ json: heard ? { text: heard } : {} });
     phone.sent.push((JSON.parse(options.body ?? '') as { messages: { content: string }[] }).messages[1].content);
@@ -59,6 +64,8 @@ test('처음에는 동의와 키를 받고, 보내기를 누르기 전에는 아
   await expect(page.getByText('sk- 로 시작하는')).toBeVisible();
   await key.fill(` ${KEY} `);
   await button(page, '키 넣기').click();
+  await expect(page.getByText('맞는 키예요')).toBeVisible();
+  await button(page, '확인').click();
   await expect(box(page)).toBeVisible();
   expect(phone.key).toBe(KEY);
   expect(phone.sent).toEqual([]);
@@ -175,6 +182,7 @@ test('키가 끝났으면 새 키를 넣게 하고, 키를 넣는 것만으로�
   await button(page, 'AI 설정 열기').click();
   await page.getByLabel('OpenAI API 키').fill(`${KEY}2`);
   await button(page, '키 넣기').click();
+  await button(page, '확인').click();
   await expect(page.getByLabel('OpenAI API 키')).toBeHidden();
   expect(phone.key).toBe(`${KEY}2`);
   expect(phone.sent).toHaveLength(1);
@@ -208,6 +216,84 @@ for (const [name, id] of [['docx-form.docx', '0'], ['hwp-form.hwp', '0']] as con
     await expect(page.getByText('고친 곳 1개')).toBeVisible();
   });
 }
+
+test('틀린 키는 넣지 않고 알려 주며, 들어 있던 키는 그대로 둔다', async ({ page }) => {
+  const phone = await fakeAi(page, []);
+  phone.check = 401;
+  await button(page, 'AI 설정').click();
+  const key = page.getByLabel('OpenAI API 키');
+  await key.fill(`${KEY}wrong`);
+  await button(page, '키 넣기').click();
+  await expect(page.getByText('들어 있던 키는 그대로 있어요')).toBeVisible();
+  expect(phone.key).toBe(KEY);
+  await expect(key).toHaveValue(`${KEY}wrong`);
+
+  // 넣은 글자를 눈으로 보고 고친다
+  await expect(key).toHaveAttribute('type', 'password');
+  await button(page, '키 보기').click();
+  await expect(key).not.toHaveAttribute('type', 'password');
+  phone.check = 400;
+  await key.fill(`${KEY}\nright`);
+  await button(page, '키 넣기').click();
+  await expect(page.getByText('맞는 키예요')).toBeVisible();
+  expect(phone.key).toBe(`${KEY}right`);
+  await button(page, '확인').click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+});
+
+for (const check of [0, 403, 429, 503]) {
+  test(`확인할 수 없으면 넣되, 확인하지 못했다고 알린다: ${check}`, async ({ page }) => {
+    const phone = await fakeAi(page, [], { ready: false });
+    phone.check = check;
+    await button(page, 'AI 설정').click();
+    await page.getByLabel('OpenAI API 키').fill(KEY);
+    await button(page, '키 넣기').click();
+    await expect(page.getByText('맞는지는 확인하지 못했어요')).toBeVisible();
+    expect(phone.key).toBe(KEY);
+  });
+}
+
+test('부탁하는 창에서 언제든 들어 있는 키를 확인할 수 있다', async ({ page }) => {
+  const phone = await fakeAi(page, []);
+  await openAsk(page);
+  await box(page).fill('수량 7개로');
+  await button(page, 'AI 설정 열기').click();
+  await button(page, '들어 있는 키 확인하기').click();
+  await expect(page.getByText('들어 있는 키는 맞는 키예요')).toBeVisible();
+  phone.check = 401;
+  await button(page, '들어 있는 키 확인하기').click();
+  await expect(page.getByText('들어 있는 키는 OpenAI가 모르는 키예요')).toBeVisible();
+  phone.check = 0;
+  await button(page, '들어 있는 키 확인하기').click();
+  await expect(page.getByText('들어 있는 키를 지금은 확인하지 못했어요')).toBeVisible();
+  // 들어 있는 키는 화면이 모른다. 안드로이드에 키 없이 부탁한다
+  expect(phone.checked).toEqual([undefined, undefined, undefined]);
+  await button(page, '닫기').last().click();
+  await expect(box(page)).toHaveValue('수량 7개로');
+  expect(phone.sent).toEqual([]);
+});
+
+test('확인하는 동안 닫으면 키를 넣지 않는다', async ({ page }) => {
+  const phone = await fakeAi(page, []);
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/__native/ai/checkKey', async (route) => {
+    await wait;
+    await route.fulfill({ json: { status: 400 } });
+  });
+  await button(page, 'AI 설정').click();
+  await page.getByLabel('OpenAI API 키').fill(`${KEY}2`);
+  await button(page, '키 넣기').click();
+  await expect(page.getByText('맞는 키인지 확인하고 있어요')).toBeVisible();
+  const late = page.waitForResponse('**/__native/ai/checkKey');
+  await button(page, '닫기').click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  release();
+  await late;
+  await button(page, 'AI 설정').click();
+  await expect(page.getByLabel('OpenAI API 키')).toHaveValue('');
+  expect(phone.key).toBe(KEY);
+});
 
 test('첫 화면에서 키를 지우고, 개인정보 안내를 읽을 수 있다', async ({ page }) => {
   const phone = await fakeAi(page, []);
