@@ -85,6 +85,25 @@ test.describe('엑셀 표 모양', () => {
     expect(problems).toEqual([]);
   });
 
+  // 시트마다 폭이 달라도 첫 열이 화면 밖에서 시작하지 않는다. 확대하거나 넓은 시트로 바로 가도 같다
+  test('모든 시트가 왼쪽 같은 자리에서 시작한다', async ({ page }) => {
+    const starts = () => page.locator('[data-sheet]').evaluateAll((all) => [...new Set(all.map((el) => Math.round(el.getBoundingClientRect().left)))]);
+    await openFile(page, 'tmp.xlsx', await makeWorkbook());
+    const opened = await starts();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toBeGreaterThanOrEqual(0);
+
+    await button(page, '1 / 9시트, 바로 가기').click();
+    await button(page, '긴 글').click();
+    await expect(button(page, '4 / 9시트, 바로 가기')).toBeVisible();
+    const jumped = await starts();
+    expect(jumped).toHaveLength(1);
+    expect(jumped[0]).toBeGreaterThanOrEqual(0);
+
+    await button(page, '크게').click();
+    expect(await starts()).toHaveLength(1);
+  });
+
   test('엑셀에서 숨긴 열과 줄은 보이지 않는다', async ({ page }) => {
     await openFile(page, 'tmp.xlsx', await makeWorkbook());
     await expect(cell(page, '자재', 'A4')).toBeVisible();
