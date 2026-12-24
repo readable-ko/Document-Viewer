@@ -1,24 +1,17 @@
 import * as XLSX from 'xlsx';
-import { detectFormat } from '../../formats/detect';
 import type { Renderer } from '../types';
-import { readXlsStyles, xfAt, type CssStyle, type XlsSheetStyles, type XlsStyles } from './biff8';
 import { applyMerges, renderGrid, rowHeightPx, type GridCell, type GridSheet } from './grid';
 import { formatDbNum } from './korean-number';
 
-// 서식 정보가 없을 때(xlsx를 SheetJS로 볼 때) 쓰는 회색 격자
-const GRIDLINE: CssStyle = { border: '1px solid #e5e7eb' };
+// SheetJS 무료판은 테두리와 칸 색을 주지 않아 회색 격자로 대신한다
+const GRIDLINE = { border: '1px solid #e5e7eb' };
 
-function sheetToGrid(name: string, ws: XLSX.WorkSheet, styles: XlsSheetStyles | undefined, xfCss: CssStyle[]): GridSheet {
+function sheetToGrid(name: string, ws: XLSX.WorkSheet): GridSheet {
   const ref = ws['!ref'];
   if (!ref) return { name, colWidths: [], rowHeights: [], cells: [], images: [] };
   const range = XLSX.utils.decode_range(ref);
   const cols = ws['!cols'] ?? [];
   const rows = ws['!rows'] ?? [];
-  const cssAt = (r: number, c: number): CssStyle | undefined => {
-    if (!styles) return undefined;
-    const xf = xfAt(styles, r, c);
-    return xf === undefined ? undefined : xfCss[xf];
-  };
 
   const colWidths: number[] = [];
   for (let c = range.s.c; c <= range.e.c; c++) {
@@ -29,58 +22,35 @@ function sheetToGrid(name: string, ws: XLSX.WorkSheet, styles: XlsSheetStyles | 
   const cells: (GridCell | null)[][] = [];
   for (let r = range.s.r; r <= range.e.r; r++) {
     const info = rows[r];
-    const fromBiff = styles?.rowHeightPx.get(r);
-    rowHeights.push(info?.hidden ? 0 : Math.round(info?.hpx ?? fromBiff ?? rowHeightPx(info?.hpt)));
+    rowHeights.push(info?.hidden ? 0 : Math.round(info?.hpx ?? rowHeightPx(info?.hpt)));
     const line: (GridCell | null)[] = [];
     for (let c = range.s.c; c <= range.e.c; c++) {
       const cell = ws[XLSX.utils.encode_cell({ r, c })] as XLSX.CellObject | undefined;
-      const style: CssStyle = { ...(cssAt(r, c) ?? (styles ? {} : GRIDLINE)) };
-      if (cell?.t === 'n' && !style['text-align']) style['text-align'] = 'right';
+      const number = cell?.t === 'n' || cell?.t === 'd';
       const text = formatDbNum(cell?.v, cell?.z as string | undefined) ?? cell?.w ?? (cell?.v !== undefined ? String(cell.v) : '');
-      line.push({ text, style, rowSpan: 1, colSpan: 1, number: cell?.t === 'n' || cell?.t === 'd' });
+      line.push({ text, style: number ? { ...GRIDLINE, 'text-align': 'right' } : GRIDLINE, rowSpan: 1, colSpan: 1, number });
     }
     cells.push(line);
   }
-  const merges = ws['!merges'] ?? [];
-  applyMerges(cells, merges, range.s);
-
-  // 병합 칸의 오른쪽/아래 테두리는 범위 끝 칸의 서식에 들어 있다
-  for (const m of merges) {
-    const head = cells[m.s.r - range.s.r]?.[m.s.c - range.s.c];
-    if (!head) continue;
-    const right = cssAt(m.s.r, m.e.c)?.['border-right'];
-    const bottom = cssAt(m.e.r, m.s.c)?.['border-bottom'];
-    if (right) head.style['border-right'] = right;
-    if (bottom) head.style['border-bottom'] = bottom;
-  }
+  applyMerges(cells, ws['!merges'] ?? [], range.s);
   return { name, colWidths, rowHeights, cells, images: [] };
 }
 
+// 서식 없이 값만 보여 준다. 개발 화면에서 견줄 때와, xlsx 로 바꾸지 못한 .xls 를 볼 때 쓴다
 export const sheetjsRenderer: Renderer = {
   id: 'sheetjs',
-  label: 'SheetJS (+.xls 서식)',
-  formats: ['xls', 'xlsx'],
+  label: 'SheetJS (값만)',
+  formats: ['xlsx'],
   async render(bytes, container) {
     const wb = XLSX.read(bytes, { cellStyles: true, cellNF: true });
-    const notes: string[] = [];
-    let styles: XlsStyles | null = null;
-    if (detectFormat(bytes) === 'xls') {
-      try {
-        styles = readXlsStyles(bytes);
-      } catch (e) {
-        notes.push(`.xls 서식 읽기 실패: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    } else {
-      notes.push('xlsx 테두리와 칸 색은 SheetJS 무료판이 읽지 않아 회색 선으로 대신 그림');
-    }
     const pages: HTMLElement[] = [];
     const labels: string[] = [];
     for (const name of wb.SheetNames) {
       const hidden = wb.Workbook?.Sheets?.find((s) => s.name === name)?.Hidden;
       if (hidden) continue;
-      pages.push(await renderGrid(sheetToGrid(name, wb.Sheets[name], styles?.sheets.get(name), styles?.xfCss ?? []), container));
+      pages.push(await renderGrid(sheetToGrid(name, wb.Sheets[name]), container));
       labels.push(name);
     }
-    return { pages, labels, unit: 'sheet', notes };
+    return { pages, labels, unit: 'sheet', notes: ['테두리와 칸 색 없이 값만 그림'] };
   },
 };

@@ -8,6 +8,7 @@ export type RenderResult = {
   pages: HTMLElement[]; // 쪽, 슬라이드, 시트 요소. 뷰어가 쪽 번호를 셀 때 쓴다
   labels?: string[]; // pages 와 같은 순서의 이름(시트 이름). 바로 가기 목록에 쓴다
   unit: PageUnit;
+  viewOnly?: boolean; // 고칠 수 없는 모양으로 그렸을 때. 뷰어가 고치기 버튼을 숨긴다
   notes: string[]; // 깨짐이나 대체 처리 등 사람이 봐야 할 내용
   // 확대가 끝난 뒤 다시 그려야 선명해지는 렌더러(PDF 캔버스)만 준다. scale은 원래 크기 대비 배율이다
   rescale?: (scale: number) => void;

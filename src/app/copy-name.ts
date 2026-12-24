@@ -6,16 +6,19 @@ export function splitName(name: string): { base: string; extension: string } {
   return { base: name.slice(0, name.length - extension.length), extension };
 }
 
+// 사본 확장자를 붙일 이름. 옛 엑셀(.xls)은 xlsx 사본이 되므로 .xls 도 뗀다
+const withoutExtension = (name: string, extension: string) => name.replace(new RegExp(`\\.${extension === 'xlsx' ? 'xlsx?' : extension}$`, 'i'), '');
+
 // 고친 사본 이름. ("견적서.xlsx", "xlsx") -> "견적서_수정.xlsx". _수정은 한 번만 붙인다
 export function copyName(name: string, extension: string): string {
-  const base = name.replace(new RegExp(`\\.${extension}$`, 'i'), '');
+  const base = withoutExtension(name, extension);
   return `${base.endsWith('_수정') ? base : `${base}_수정`}.${extension}`;
 }
 
 // 고친 문서를 보낼 때의 이름. 사용자가 직접 지은 이름이면 _수정을 붙이지 않고 그대로 쓴다
 export function sendName(doc: { name: string; renamed?: boolean }, extension: string): string {
   if (!doc.renamed) return copyName(doc.name, extension);
-  return `${doc.name.replace(new RegExp(`\\.${extension}$`, 'i'), '')}.${extension}`;
+  return `${withoutExtension(doc.name, extension)}.${extension}`;
 }
 
 // 안드로이드 파일 이름은 255바이트까지다. 한글은 한 글자가 3바이트라서 확장자와 _수정 자리를 남긴다

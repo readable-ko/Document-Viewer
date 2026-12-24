@@ -1,10 +1,11 @@
 # 엑셀 칸 고치기
 
-xlsx 의 칸 값을 바꾸면 관련된 수식이 다시 계산된다. 원본은 그대로 두고 고친 사본을 보낸다.
+xlsx 나 xls 의 칸 값을 바꾸면 관련된 수식이 다시 계산된다. 원본은 그대로 두고 고친 사본을 보낸다.
 
 ## Sub-features
 
 - `edit-sheet` 칸을 고치고 다시 계산하고 사본을 보낸다.
+- `edit-old` 옛 엑셀(xls)을 고치면 xlsx 사본이 나간다.
 - `edit-formula` 수식 칸은 수식을 보여 주고 고치지 못하게 한다.
 - `edit-resume` 고치던 중에 앱이 꺼져도 이어서 고친다. 저장하지 않고 나가면 버린다.
 
@@ -24,6 +25,12 @@ Preconditions:
 
   ```bash
   node tools/drive-app.ts run edit-sheet "open .screen/docs/tmp-엑셀.xlsx" "see-cell 견적!B4=4,500" "tap 고치기" "cell 견적!B2" "fill 새 값=7" "tap 바꾸기" "see-cell 견적!B4=10,500" "see 바뀐 칸 1개" "send tmp-엑셀_수정.xlsx" "tap 뒤로" "see 고친 문서" "open .screen/evidence/edit-sheet/tmp-엑셀_수정.xlsx" "see-cell 견적!B4=10,500"
+  ```
+
+- **옛 엑셀.** 을지의 단가를 바꾼다. 갑지의 한글 금액이 바뀌고 `_수정.xlsx` 사본이 나간다.
+
+  ```bash
+  node tools/drive-app.ts run edit-old "open .screen/docs/tmp-옛엑셀.xls" "tap 고치기" "see 새 엑셀 파일(.xlsx)로 저장돼요" "cell 을지!C2" "fill 새 값=246000" "tap 바꾸기" "see-cell 갑지!B4=일금 사백일십일만이천원정" "send tmp-옛엑셀_수정.xlsx" "tap 뒤로" "open .screen/evidence/edit-old/tmp-옛엑셀_수정.xlsx" "see-cell 을지!D6=4,112,000"
   ```
 
 - **수식 칸.** 금액 칸을 누른다. 수식이 보이고 입력칸은 없다.

@@ -16,7 +16,9 @@ import { hwpEditorUi } from './HwpEditUi';
 import { sheetEditorUi } from './SheetEditUi';
 
 // 고칠 수 있는 형식의 화면 조각. 상태 스토어 표(editStoreFor)와 같은 형식만 둔다
-const EDITOR_UI: Partial<Record<DocFormat, EditorUi>> = { xlsx: sheetEditorUi, hwp: hwpEditorUi, docx: docxEditorUi };
+const EDITOR_UI: Partial<Record<DocFormat, EditorUi>> = {
+  xlsx: sheetEditorUi, xls: sheetEditorUi, hwp: hwpEditorUi, docx: docxEditorUi,
+};
 
 const OFF: EditMode<unknown> = { kind: 'off' };
 
@@ -41,7 +43,7 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
   }, [doc.id, doc.bytes, edit.begin, edit.end]);
   const active = edit.session?.docId === doc.id;
   const bytes = (active && currentBytes(edit)) || doc.bytes;
-  const editable = !!ui && ui.canEdit(renderer?.id) && status?.kind !== 'error';
+  const editable = !!ui && ui.canEdit(renderer?.id) && status?.kind !== 'error' && !(status?.kind === 'done' && status.viewOnly);
   const mode = active ? edit.mode : OFF;
   const picking = mode.kind === 'pick' || mode.kind === 'target';
   const showBar = editable && active && (mode.kind !== 'off' || edit.edits.length > 0);

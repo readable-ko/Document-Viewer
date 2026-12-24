@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import ExcelJS from 'exceljs';
 import { LONG_TEXT, makeWorkbook, testdata } from '../../tools/make-test-docs.ts';
+import { makeXls } from '../../tools/make-xls.ts';
 import { button, cell, editCell, expect, openFile, rendered, row, saveAndSend, submitText, test } from './app.ts';
 
 async function startEditing(page: Page, name = 'tmp.xlsx'): Promise<void> {
@@ -17,6 +18,28 @@ test('엑셀 칸을 고치면 합계가 다시 계산되고, 되돌릴 수 있�
   await expect(page.getByText('바뀐 칸 1개')).toBeVisible();
   await button(page, '되돌리기').click();
   await expect(cell(page, '견적', 'B4')).toHaveText('4,500');
+});
+
+test('옛 엑셀(.xls)을 고치면 서식을 지킨 xlsx 사본이 나간다', async ({ page }) => {
+  await openFile(page, 'tmp-옛견적.xls', makeXls());
+  await button(page, '고치기').click();
+  await expect(page.getByText('새 엑셀 파일(.xlsx)로 저장돼요')).toBeVisible();
+  await expect(page.getByText('새 파일에는 빠져요')).toHaveCount(0);
+  await editCell(page, cell(page, '을지', 'C2'), '246000');
+  await expect(cell(page, '을지', 'D2')).toHaveText('984,000');
+  await expect(cell(page, '갑지', 'B4')).toHaveText('일금 사백일십일만이천원정');
+  const sent = await saveAndSend(page);
+  expect(sent.name).toBe('tmp-옛견적_수정.xlsx');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(sent.bytes.slice().buffer);
+  expect(wb.getWorksheet('갑지')?.getCell('B3').value).toMatchObject({ result: 4112000 });
+  expect(wb.getWorksheet('을지')?.getCell('C2').border.left?.style).toBe('thin');
+});
+
+test('옛 엑셀에 있던 그림이 사본에 빠지면 보내기 전에 알려 준다', async ({ page }) => {
+  await openFile(page, 'tmp.xls', makeXls({ picture: true }));
+  await button(page, '고치기').click();
+  await expect(page.getByText('새 파일에는 빠져요: 그림 1개')).toBeVisible();
 });
 
 test('숫자 칸에 글자를 넣을 때 먼저 알려 준다', async ({ page }) => {

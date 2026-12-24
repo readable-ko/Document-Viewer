@@ -1,6 +1,7 @@
 import {
-  DELETED_SLIDE, LONG_REMARK, LONG_TITLE, MASTER_PROMPT, MASTER_TEXT, makeBigWorkbook, makePdf, makePptx, makeWorkbook, makeXls, testdata,
+  DELETED_SLIDE, LONG_REMARK, LONG_TITLE, MASTER_PROMPT, MASTER_TEXT, makeBigWorkbook, makePdf, makePptx, makeWorkbook, testdata,
 } from '../../tools/make-test-docs.ts';
+import { makeXls } from '../../tools/make-xls.ts';
 import { button, cell, expect, openFile, pickFile, test } from './app.ts';
 
 test.describe('형식마다 열린다', () => {
@@ -10,9 +11,16 @@ test.describe('형식마다 열린다', () => {
     await expect(button(page, '1 / 9시트, 바로 가기')).toBeVisible();
   });
 
-  test('옛 엑셀(.xls)은 보기만 한다', async ({ page }) => {
+  test('옛 엑셀(.xls)도 서식까지 보인다', async ({ page }) => {
     await openFile(page, 'tmp.xls', makeXls());
-    await expect(page.getByText('옛 엑셀 문서')).toBeVisible();
+    await expect(cell(page, '갑지', 'B4')).toHaveText('일금 사백구만이천원정');
+    await expect(cell(page, '을지', 'A1')).toHaveCSS('background-color', 'rgb(255, 255, 0)');
+    await expect(cell(page, '을지', 'A1')).toHaveCSS('border-top-style', 'solid');
+  });
+
+  test('새 형식으로 바꿀 수 없는 옛 엑셀은 보기만 한다', async ({ page }) => {
+    await openFile(page, 'tmp.xls', makeXls({ filtered: true }));
+    await expect(page.getByText('플)제관공').first()).toBeVisible();
     await expect(button(page, '고치기')).toHaveCount(0);
   });
 

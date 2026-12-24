@@ -1,4 +1,4 @@
-// xlsx 칸 값 고치기. 원본 zip 을 열어 바뀐 시트 XML 과 workbook.xml 만 문자열로 고친다.
+// 엑셀 칸 값 고치기. 원본 zip 을 열어 바뀐 시트 XML 과 workbook.xml 만 문자열로 고친다.
 // 나머지 파트(외부 링크, 인쇄 설정, calcChain 등)는 원래 바이트 그대로 둔다.
 // ExcelJS 로 통째로 다시 쓰면 외부 링크와 정의된 이름이 사라져서 그 방식은 쓰지 않는다.
 import type JSZip from 'jszip';
@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import { attr, openOoxml, readPart, readRelationships, unescapeXml, writePart } from '../ooxml.ts';
 import { encodeCol } from './grid.ts';
 import { formatDbNum } from './korean-number.ts';
+import { asXlsx } from './xls-to-xlsx.ts';
 import { recalculate, type DefinedName, type SavedSheet } from './recalc.ts';
 import {
   activeFilterRef, filledCells, formulaResults, hiddenColumns, mergedRanges, parseSheet, readCell, serializeSheet, textOf,
@@ -58,8 +59,9 @@ type Book = {
   names: DefinedName[];
 };
 
+// 옛 엑셀(.xls)은 xlsx 로 바꾼 사본을 연다. 그래서 읽기, 고치기, 목록이 모두 두 형식을 받고, 고친 결과는 언제나 xlsx 다
 async function openBook(bytes: Uint8Array): Promise<Book> {
-  const { zip, path: workbookPath, xml: workbookXml } = await openOoxml(bytes, 'xl/workbook.xml');
+  const { zip, path: workbookPath, xml: workbookXml } = await openOoxml((await asXlsx(bytes)).bytes, 'xl/workbook.xml');
   const rels = new Map((await readRelationships(zip, workbookPath)).map((r) => [r.id, r]));
 
   const sheets: Book['sheets'] = [];

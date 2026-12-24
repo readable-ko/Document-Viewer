@@ -61,6 +61,8 @@ const IDLE: EditCore = {
 export type EditCoreStore = { (): EditCore; getState: () => EditCore };
 const idleStore: EditCoreStore = Object.assign(() => IDLE, { getState: () => IDLE });
 
-const STORES: Partial<Record<DocFormat, EditCoreStore>> = { xlsx: useSheetEditStore, hwp: useHwpEditStore, docx: useDocxEditStore };
+const STORES: Partial<Record<DocFormat, EditCoreStore>> = {
+  xlsx: useSheetEditStore, xls: useSheetEditStore, hwp: useHwpEditStore, docx: useDocxEditStore,
+};
 
 export const editStoreFor = (format: DocFormat | null): EditCoreStore => (format && STORES[format]) || idleStore;

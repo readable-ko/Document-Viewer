@@ -30,7 +30,7 @@ npx playwright show-report .screen/report
 | 파일 | 확인하는 것 |
 | --- | --- |
 | `tests/screen/view.spec.ts` | 형식 6가지(xlsx, xls, docx, hwp, pptx, pdf) 열기, 긴 글과 숫자가 잘리지 않는지, 숨긴 열과 줄, 10,000줄 엑셀 끝까지 넘기기, 시트 바로 가기, 모든 시트가 왼쪽 같은 자리에서 시작하는지, PPT의 슬라이드 순서와 배경 글과 선, 열 수 없는 파일 안내, 문서 속 스크립트 막기 |
-| `tests/screen/edit.spec.ts` | 엑셀 칸 고치기와 다시 계산, 되돌리기, 날짜 칸과 달력, 수식 보기, 긴 글 고치는 창, 저장해서 보내는 파일의 이름과 내용, 고치던 내용 이어 열기와 버리기, 워드와 한글 문단 고치기, 잠긴 문서 안내 |
+| `tests/screen/edit.spec.ts` | 엑셀 칸 고치기와 다시 계산, 되돌리기, 옛 엑셀을 고쳐 xlsx 로 보내기, 날짜 칸과 달력, 수식 보기, 긴 글 고치는 창, 저장해서 보내는 파일의 이름과 내용, 고치던 내용 이어 열기와 버리기, 워드와 한글 문단 고치기, 잠긴 문서 안내 |
 | `tests/screen/list.spec.ts` | 목록과 문서 위에서 이름 바꾸기, 같은 파일을 다시 받았을 때 바꾼 이름 유지, 고치던 중에 이름 바꾸기, "고친 문서" 표시, 목록에서 지우기 |
 
 모든 화면 테스트는 화면 오류가 없었는지, 바깥 주소로 나간 요청이 없었는지도 함께 봅니다.
@@ -76,6 +76,7 @@ node tools/ai-eval.ts haiku low 3
 | 도구 | 하는 일 |
 | --- | --- |
 | `tools/check-xlsx-edit.mjs` | 엑셀 칸을 고치고 다시 읽기 |
+| `tools/check-xls.ts` | 옛 엑셀을 xlsx 로 바꾸고, PC Excel 이 두 파일을 똑같이 읽는지 견주기 |
 | `tools/check-docx-edit.mjs`, `tools/check-docx-word.ps1` | 워드 문단을 고치고 PC 워드로 열어 보기 |
 | `tools/check-hwp-edit.mjs`, `tools/check-hwp-hancom.ps1` | 한글 문단을 고치고 PC 한컴으로 열어 보기 |
 | `tools/webview-eval.mjs` | 디버그 앱의 화면 상태를 PC에서 읽기 |
@@ -99,6 +100,7 @@ node tools/make-test-docs.ts C:\폴더
 - [ ] "저장해서 보내기"를 누르면 공유 창이 뜨고, 바꾼 이름이 보인다
 - [ ] 두 손가락으로 확대하고 줄일 수 있다. 누른 곳이 제자리에 있고, 놓은 뒤 글자가 또렷하다
 - [ ] 칸을 고친 뒤 최근 앱 화면에서 앱을 밀어 끄고 다시 열면, 고치던 내용이 이어서 나온다
+- [ ] `tmp-옛엑셀.xls`의 단가를 고치면 갑지 금액까지 바뀌고, 공유 창에 `tmp-옛엑셀_수정.xlsx`가 보인다
 - [ ] `tmp-큰엑셀.xlsx`(10,000줄)가 몇 초 안에 열리고, 넘길 때 끊기지 않는다
 - [ ] 한글 문서와 PPT의 글자가 네모로 보이지 않는다
 

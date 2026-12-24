@@ -1,5 +1,5 @@
 import { CalendarDays } from 'lucide-react';
-import { useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useState, type FormEvent, type MouseEvent } from 'react';
 import { inputText, parseCellText } from '@/app/cell-input';
 import { dateText, longDate } from '@/app/date-input';
 import { useSheetEditStore, type CellTarget } from '@/app/edit-stores';
@@ -7,6 +7,7 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { CellAddress, EditResult } from '@/engines/sheet/edit';
+import { asXlsx } from '@/engines/sheet/xls-to-xlsx';
 import { EditTextarea } from './EditTextarea';
 import { MARK_COLORS, Swatch, type EditorUi } from './EditUi';
 
@@ -46,6 +47,34 @@ function SheetSummary() {
         )}
       </p>
       <StaleWarning cells={result?.stale ?? []} />
+      <OldFormatNotice />
+    </>
+  );
+}
+
+// 옛 엑셀(.xls)은 새 형식으로 보내진다는 것과, 그때 빠지는 것을 보내기 전에 알린다
+function OldFormatNotice() {
+  const original = useSheetEditStore((s) => s.session?.original);
+  const [lost, setLost] = useState<string[] | null>(null);
+  useEffect(() => {
+    let current = true;
+    setLost(null);
+    if (original) {
+      asXlsx(original).then((file) => current && setLost(file.bytes === original ? null : file.lost), () => {});
+    }
+    return () => {
+      current = false;
+    };
+  }, [original]);
+  if (!lost) return null;
+  return (
+    <>
+      <p className="text-base text-neutral-600">옛 엑셀 파일이라 새 엑셀 파일(.xlsx)로 저장돼요. 원래 파일은 그대로 있어요.</p>
+      {lost.length > 0 && (
+        <p className="text-lg text-red-700" role="status">
+          <strong>새 파일에는 빠져요:</strong> {lost.join(', ')}
+        </p>
+      )}
     </>
   );
 }
@@ -196,9 +225,9 @@ function DatePicker({ value, label, onPick }: { value: string; label: string | u
   );
 }
 
-// 칸 고치기는 서식까지 그리는 ExcelJS 렌더러로 본 xlsx 만 한다
+// 칸 고치기는 칸 주소를 달아 그리는 렌더러로 본 것만 한다
 export const sheetEditorUi: EditorUi = {
-  canEdit: (rendererId) => rendererId === 'exceljs',
+  canEdit: (rendererId) => rendererId === 'exceljs' || rendererId === 'xls',
   pickLabel: '바꿀 칸을 누르세요',
   pick: pickCell,
   Marks: SheetMarks,

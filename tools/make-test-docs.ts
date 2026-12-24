@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
-import * as XLSX from 'xlsx';
+import { makeXls } from './make-xls.ts';
 
 const day = (month: number, date: number) => new Date(Date.UTC(2026, month - 1, date));
 const toBytes = async (wb: ExcelJS.Workbook) => new Uint8Array(await wb.xlsx.writeBuffer());
@@ -85,12 +85,6 @@ export function makeBigWorkbook(rows = 10_000): Promise<Uint8Array> {
     });
   }
   return toBytes(wb);
-}
-
-export function makeXls(): Uint8Array {
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['옛 엑셀 문서'], ['수량', 1234567]]), '옛 시트');
-  return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'biff8' }) as ArrayBuffer);
 }
 
 // 두 쪽짜리 PDF. 기본 글꼴만 쓰므로 영문이다

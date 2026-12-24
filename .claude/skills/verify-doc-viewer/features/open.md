@@ -1,6 +1,6 @@
 # 문서 열기
 
-xlsx, xls, docx, hwp, pptx, pdf 를 한 앱에서 연다. 옛 엑셀(xls), PPT, PDF 는 보기만 한다.
+xlsx, xls, docx, hwp, pptx, pdf 를 한 앱에서 연다. PPT, PDF 는 보기만 한다.
 
 ## Sub-features
 
