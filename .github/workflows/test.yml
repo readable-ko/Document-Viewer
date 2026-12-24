@@ -32,7 +32,7 @@ jobs:
       - run: npm run build
       # 화면 테스트는 ubuntu-latest 에 깔려 있는 Chrome 을 쓴다
       - run: npm run test:screen
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: screen-report

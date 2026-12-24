@@ -8,7 +8,8 @@ const DIST = '.screen/dist';
 export default defineConfig({
   testDir: 'tests/screen',
   outputDir: '.screen/results',
-  reporter: [['list'], ['html', { outputFolder: '.screen/report', open: 'never' }]],
+  // GitHub 에서는 실패한 까닭을 실행 화면에도 적는다
+  reporter: [...(process.env.CI ? [['github'] as const] : []), ['list'], ['html', { outputFolder: '.screen/report', open: 'never' }]],
   timeout: 30_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,
