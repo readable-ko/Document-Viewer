@@ -76,6 +76,15 @@ img.metafile-failed {
   vertical-align: bottom;
 }
 
+/* 줄이 많은 시트를 나눈 묶음. 맞닿는 테두리가 두 줄로 보이지 않게 1px 겹친다 */
+.sheet-chunk {
+  content-visibility: auto;
+}
+
+.sheet-chunk + .sheet-chunk {
+  margin-top: -1px;
+}
+
 /* 고치는 창 안쪽 폼. 화면이 모자라면 입력칸만 줄어들고 버튼은 늘 보인다 */
 .edit-form {
   display: flex;

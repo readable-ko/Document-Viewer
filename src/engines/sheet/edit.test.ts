@@ -439,3 +439,22 @@ test('이름, INDIRECT, 배열 수식을 거친 예전 값도 알린다', async 
   };
   assert.deepEqual(await staleAfterEdit({ D1: 'C2+1' }, addArray), ['C1', 'C2', 'D1']);
 });
+
+test('날짜로 보이는 칸만 날짜 칸으로 알려 준다', async () => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('날짜');
+  const formats = ['yyyy-mm-dd', 'yyyy"년" m"월" d"일"', '[$-412]yyyy. m. d.', 'mm/dd', 'm/d/yy'];
+  const others = ['#,##0', '#,##0"day"', '[Red]0', 'h:mm', 'yyyy-mm-dd h:mm', 'General'];
+  [...formats, ...others].forEach((numFmt, i) => {
+    ws.getCell(`A${i + 1}`).value = 46092;
+    ws.getCell(`A${i + 1}`).numFmt = numFmt;
+  });
+  ws.getCell('B1').numFmt = 'yyyy-mm-dd';
+  const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+  const read = (cell: string) => readCellForEdit(bytes, { sheet: '날짜', cell });
+  for (let i = 0; i < formats.length + others.length; i++) {
+    const cell = await read(`A${i + 1}`);
+    assert.equal(cell.editable && cell.date !== undefined, i < formats.length, [...formats, ...others][i]);
+  }
+  assert.deepEqual(await read('B1'), { editable: true, input: { kind: 'empty' }, display: '', multiline: false, date: { date1904: false } });
+});

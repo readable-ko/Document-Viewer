@@ -77,6 +77,24 @@ function cellText(cell: ExcelJS.Cell, formatted: XLSX.WorkSheet | undefined): st
   return String(cell.text ?? raw);
 }
 
+const isNumeric = (v: ExcelJS.CellValue) =>
+  typeof v === 'number' || (!!v && typeof v === 'object' && 'result' in v && typeof v.result === 'number');
+
+// 서식이 같은 칸은 ExcelJS 가 같은 style 객체를 나눠 쓴다. 서식마다 한 번만 바꾸고 결과를 함께 쓴다.
+// 그래서 돌려받은 객체를 고치면 안 된다
+function styleReader(): (cell: ExcelJS.Cell) => Record<string, string> {
+  const cache = { number: new WeakMap<object, Record<string, string>>(), other: new WeakMap<object, Record<string, string>>() };
+  return (cell) => {
+    const known = isNumeric(cell.value) ? cache.number : cache.other;
+    let css = known.get(cell.style);
+    if (!css) {
+      css = cellStyle(cell);
+      known.set(cell.style, css);
+    }
+    return css;
+  };
+}
+
 function cellStyle(cell: ExcelJS.Cell): Record<string, string> {
   const s: Record<string, string> = {};
   const { font, fill, border: b, alignment } = cell;
@@ -97,7 +115,7 @@ function cellStyle(cell: ExcelJS.Cell): Record<string, string> {
   }
   if (alignment?.horizontal) {
     s['text-align'] = alignment.horizontal === 'centerContinuous' ? 'center' : alignment.horizontal;
-  } else if (typeof cell.value === 'number' || (cell.value && typeof cell.value === 'object' && 'result' in cell.value && typeof cell.value.result === 'number')) {
+  } else if (isNumeric(cell.value)) {
     s['text-align'] = 'right';
   }
   if (alignment?.vertical) s['vertical-align'] = alignment.vertical === 'middle' ? 'middle' : alignment.vertical;
@@ -120,6 +138,7 @@ function sheetToGrid(
     const col = ws.getColumn(c + 1);
     colWidths.push(col.hidden ? 0 : colWidthPx(col.width));
   }
+  const styleOf = styleReader();
   const rowHeights: number[] = [];
   const cells: (GridCell | null)[][] = [];
   for (let r = range.s.r; r <= range.e.r; r++) {
@@ -129,7 +148,7 @@ function sheetToGrid(
     for (let c = range.s.c; c <= range.e.c; c++) {
       const cell = row.getCell(c + 1);
       line.push({
-        text: cellText(cell, formatted), style: cellStyle(cell), rowSpan: 1, colSpan: 1, address: `${encodeCol(c)}${r + 1}`,
+        text: cellText(cell, formatted), style: styleOf(cell), rowSpan: 1, colSpan: 1, address: `${encodeCol(c)}${r + 1}`,
       });
     }
     cells.push(line);
@@ -144,8 +163,7 @@ function sheetToGrid(
       const last = ws.getRow(range.s.r + r + head.rowSpan).getCell(range.s.c + c + head.colSpan);
       const right = border(last.border?.right);
       const bottom = border(last.border?.bottom);
-      if (right) head.style['border-right'] = right;
-      if (bottom) head.style['border-bottom'] = bottom;
+      head.style = { ...head.style, ...(right && { 'border-right': right }), ...(bottom && { 'border-bottom': bottom }) };
     }
   }
 

@@ -59,6 +59,31 @@ export const colWidthPx = (chars: number | undefined) => Math.round(((chars ?? 8
 export const rowHeightPx = (pt: number | undefined) => Math.round(((pt ?? 15) * 96) / 72);
 
 // 시트 하나를 제목과 종이 한 장으로 그리고 그 묶음을 돌려준다. 뷰어는 이 묶음을 한 쪽으로 센다.
+// 표를 나눠 그리는 묶음의 줄 수. 이보다 짧은 시트는 나누지 않는다
+const CHUNK_ROWS = 100;
+// 기본 글꼴 한 줄이 차지하는 높이(px). 더 낮은 줄도 화면에서는 이만큼 커진다
+const MIN_ROW_HEIGHT = 23.5;
+
+// 묶음마다 첫 줄 번호. 세로로 병합한 칸이 묶음에 걸치면 병합이 끝나는 곳까지 묶음을 늘린다
+export function chunkStarts(cells: (GridCell | null)[][], size = CHUNK_ROWS): number[] {
+  const starts = [0];
+  let mergedTo = 0; // 여기까지 나온 병합 칸이 끝나는 줄
+  cells.forEach((row, r) => {
+    if (r - starts[starts.length - 1] >= size && mergedTo <= r) starts.push(r);
+    for (const cell of row) if (cell && r + cell.rowSpan > mergedTo) mergedTo = r + cell.rowSpan;
+  });
+  return starts;
+}
+
+// 엑셀은 칸보다 긴 글을 오른쪽 빈칸 위로 넘쳐 보여 준다. 그렇게 쓸 수 있는 폭(px)이다. 넘치면 안 되는 칸은 0
+export function spillWidth(row: (GridCell | null)[], c: number, colWidths: number[]): number {
+  const cell = row[c];
+  if (!cell || cell.text === '' || cell.style['white-space'] || cell.style['text-align'] === 'right') return 0;
+  let width = 0;
+  for (let i = c + cell.colSpan; i < row.length && row[i]?.text === ''; i++) width += colWidths[i];
+  return width;
+}
+
 export function renderGrid(sheet: GridSheet, container: HTMLElement): HTMLElement {
   const section = document.createElement('section');
   section.className = 'sheet-page';
@@ -73,33 +98,26 @@ export function renderGrid(sheet: GridSheet, container: HTMLElement): HTMLElemen
   paper.style.position = 'relative';
   paper.style.width = `${sheet.colWidths.reduce((a, b) => a + b, 0)}px`;
 
-  const table = document.createElement('table');
-  table.className = 'sheet-table';
-  const colgroup = document.createElement('colgroup');
-  for (const w of sheet.colWidths) {
-    const col = document.createElement('col');
-    col.style.width = `${w}px`;
-    colgroup.appendChild(col);
-  }
-  table.appendChild(colgroup);
-
-  sheet.cells.forEach((row, r) => {
-    const tr = document.createElement('tr');
-    tr.style.height = `${sheet.rowHeights[r]}px`;
-    for (const cell of row) {
-      if (!cell) continue;
-      const td = document.createElement('td');
-      td.textContent = cell.text;
-      if (cell.address) td.dataset.cell = cell.address;
-      if (cell.rowSpan > 1) td.rowSpan = cell.rowSpan;
-      if (cell.colSpan > 1) td.colSpan = cell.colSpan;
-      for (const [k, v] of Object.entries(cell.style)) td.style.setProperty(k, v);
-      tr.appendChild(td);
+  const starts = chunkStarts(sheet.cells);
+  const cssOf = cssWriter();
+  starts.forEach((from, i) => {
+    const to = starts[i + 1] ?? sheet.cells.length;
+    const table = renderRows(sheet, from, to, cssOf, starts.length > 1);
+    if (starts.length === 1) {
+      paper.appendChild(table);
+      return;
     }
-    table.appendChild(tr);
+    // 줄이 수천 개면 표 전체를 배치하는 데 몇 초가 걸린다. 화면 밖 묶음은 브라우저가 배치를 미루게 한다.
+    // 묶음마다 다른 표라서, 열이 어긋나지 않게 표 폭을 정해 준다. 그러면 긴 글에 맞춰 열이 넓어지지 않는다
+    table.style.width = paper.style.width;
+    const chunk = document.createElement('div');
+    chunk.className = 'sheet-chunk';
+    const height = sheet.rowHeights.slice(from, to).reduce((sum, h) => sum + (h === 0 ? 0 : Math.max(h, MIN_ROW_HEIGHT)), 0);
+    chunk.style.containIntrinsicSize = `auto ${paper.style.width} auto ${height}px`;
+    chunk.appendChild(table);
+    paper.appendChild(chunk);
   });
 
-  paper.appendChild(table);
   for (const img of sheet.images) {
     const el = document.createElement('img');
     el.src = img.src;
@@ -112,6 +130,58 @@ export function renderGrid(sheet: GridSheet, container: HTMLElement): HTMLElemen
   section.appendChild(paper);
   container.appendChild(section);
   return section;
+}
+
+// 서식 객체 -> CSS 글. 브라우저가 해석한 글을 같은 서식의 칸에 그대로 다시 쓴다
+function cssWriter(): (style: GridCell['style']) => string {
+  const known = new Map<GridCell['style'], string>();
+  return (style) => {
+    let css = known.get(style);
+    if (css === undefined) {
+      const probe = document.createElement('td');
+      for (const [k, v] of Object.entries(style)) probe.style.setProperty(k, v);
+      css = probe.style.cssText;
+      known.set(style, css);
+    }
+    return css;
+  };
+}
+
+// from 부터 to 앞까지의 줄을 표 하나로 그린다
+function renderRows(
+  sheet: GridSheet, from: number, to: number, cssOf: (style: GridCell['style']) => string, spill: boolean,
+): HTMLTableElement {
+  const table = document.createElement('table');
+  table.className = 'sheet-table';
+  const colgroup = document.createElement('colgroup');
+  for (const w of sheet.colWidths) {
+    const col = document.createElement('col');
+    col.style.width = `${w}px`;
+    colgroup.appendChild(col);
+  }
+  table.appendChild(colgroup);
+
+  sheet.cells.slice(from, to).forEach((row, i) => {
+    const tr = document.createElement('tr');
+    tr.style.height = `${sheet.rowHeights[from + i]}px`;
+    row.forEach((cell, c) => {
+      if (!cell) return;
+      const td = document.createElement('td');
+      td.textContent = cell.text;
+      if (cell.address) td.dataset.cell = cell.address;
+      if (cell.rowSpan > 1) td.rowSpan = cell.rowSpan;
+      if (cell.colSpan > 1) td.colSpan = cell.colSpan;
+      td.style.cssText = cssOf(cell.style);
+      const room = spill ? spillWidth(row, c, sheet.colWidths) : 0;
+      if (room > 0) {
+        td.style.overflow = 'clip';
+        td.style.setProperty('overflow-clip-margin', `${room}px`);
+      }
+      tr.appendChild(td);
+    });
+    table.appendChild(tr);
+  });
+  return table;
 }
 
 // 병합 범위 목록으로 GridCell 배열의 span을 채우고 가려진 칸을 null로 만든다

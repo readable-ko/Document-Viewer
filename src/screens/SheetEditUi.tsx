@@ -1,5 +1,7 @@
+import { CalendarDays } from 'lucide-react';
 import { useState, type FormEvent, type MouseEvent } from 'react';
 import { inputText, parseCellText } from '@/app/cell-input';
+import { dateText, longDate } from '@/app/date-input';
 import { useSheetEditStore, type CellTarget } from '@/app/edit-stores';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/ui/button';
@@ -86,7 +88,7 @@ function CellDialog() {
 function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCancel: () => void }) {
   const apply = useSheetEditStore((s) => s.apply);
   const isStale = useSheetEditStore((s) => s.result?.stale.some((a) => a.sheet === at.sheet && a.cell === at.cell) ?? false);
-  const [text, setText] = useState(cell.editable ? inputText(cell.input) : '');
+  const [text, setText] = useState(cell.editable ? inputText(cell.input, cell.date) : '');
 
   const title = (
     <DialogTitle className="text-xl font-semibold">
@@ -120,13 +122,14 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
     );
   }
 
-  const input = parseCellText(text, cell.input);
+  const input = parseCellText(text, cell.input, cell.date);
   const numberToText = cell.input.kind === 'number' && input.kind === 'text';
+  const day = cell.date && input.kind === 'number' ? input.value : undefined;
 
   // 읽기만 하고 바꾸기를 눌러도 고친 칸으로 세지 않는다
   const submit = (value: string) => {
-    if (value === inputText(cell.input)) onCancel();
-    else void apply({ at, input: parseCellText(value, cell.input) });
+    if (value === inputText(cell.input, cell.date)) onCancel();
+    else void apply({ at, input: parseCellText(value, cell.input, cell.date) });
   };
 
   return (
@@ -145,9 +148,18 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
       </DialogDescription>
       {/* 숫자 칸과 빈 칸에도 글자 자판을 띄운다. 숫자 자판에서는 글자로 바꿀 수 없다 */}
       <EditTextarea label="새 값" value={text} multiline={cell.multiline} onChange={setText} onSubmit={submit} />
+      {cell.date && (
+        <DatePicker
+          value={(day !== undefined && dateText(day, cell.date.date1904)) || ''}
+          label={day !== undefined ? longDate(day, cell.date.date1904) : undefined}
+          onPick={setText}
+        />
+      )}
       {numberToText && (
         <p className="text-lg text-red-600" role="status">
-          숫자 칸에 글자를 넣어요. 이 칸을 쓰는 합계에서 빠지거나 오류가 나올 수 있어요.
+          {cell.date
+            ? '날짜로 읽을 수 없어서 글자로 들어가요. 날짜는 2026-03-11처럼 적어 주세요.'
+            : '숫자 칸에 글자를 넣어요. 이 칸을 쓰는 합계에서 빠지거나 오류가 나올 수 있어요.'}
         </p>
       )}
       <div className="grid grid-cols-2 gap-3">
@@ -159,6 +171,28 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
         </Button>
       </div>
     </form>
+  );
+}
+
+// 달력에서 고르는 버튼. 투명한 날짜 입력칸을 버튼 위에 덮어서 휴대폰의 달력 창을 그대로 쓴다
+function DatePicker({ value, label, onPick }: { value: string; label: string | undefined; onPick: (date: string) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="relative flex h-14 items-center gap-2 rounded-lg border px-4 text-lg font-medium focus-within:ring-3 focus-within:ring-ring/50">
+        <CalendarDays className="size-6" />
+        달력에서 고르기
+        <input
+          type="date"
+          aria-label="달력에서 고르기"
+          value={value}
+          max="9999-12-31"
+          onClick={(e) => e.currentTarget.showPicker?.()}
+          onChange={(e) => onPick(e.target.value)}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        />
+      </div>
+      {label && <p className="text-lg text-neutral-700" role="status">{label}</p>}
+    </div>
   );
 }
 

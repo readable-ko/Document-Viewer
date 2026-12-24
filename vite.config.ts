@@ -42,8 +42,23 @@ function localSamples(): Plugin {
   };
 }
 
+// 앱 빌드에서는 앱에 든 스크립트만 실행하게 한다. 문서에 든 스크립트, onclick 같은 속성, javascript: 링크가 모두 막힌다.
+// 개발 서버는 HTML 안에 스크립트를 넣어 쓰므로 뺀다. wasm-unsafe-eval 은 한글과 엑셀 계산(WASM)에 필요하다
+function onlyAppScripts(): Plugin {
+  const policy = "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none'; base-uri 'none'; ";
+  return {
+    name: 'only-app-scripts',
+    apply: 'build',
+    transformIndexHtml(html) {
+      const next = html.replace(`content="connect-src`, `content="${policy}connect-src`);
+      if (next === html) throw new Error('index.html 에서 Content-Security-Policy 를 찾지 못했어요');
+      return next;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), localSamples()],
+  plugins: [react(), tailwindcss(), localSamples(), onlyAppScripts()],
   resolve: { alias: { '@': resolve(import.meta.dirname, 'src') } },
   server: { port: 5178, strictPort: true },
   // 늦게 불러오는 변환기도 미리 묶어 둔다. 안 그러면 처음 쓸 때 개발 서버가 다시 묶으며 불러오기가 실패한다.

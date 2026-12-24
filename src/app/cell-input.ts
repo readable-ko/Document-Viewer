@@ -1,9 +1,15 @@
 import type { CellInput } from '../engines/sheet/edit.ts';
+import { dateText, parseDate } from './date-input.ts';
 
-// 입력칸 글자를 칸 값으로 바꾼다. 숫자로 읽히면 숫자, 아니면 글자로 넣는다.
-export function parseCellText(text: string, current: CellInput): CellInput {
+// 날짜 칸이면 날을 세는 기준. 날짜 칸이 아니면 undefined
+export type DateCell = { date1904: boolean } | undefined;
+
+// 입력칸 글자를 칸 값으로 바꾼다. 숫자로 읽히면 숫자, 아니면 글자로 넣는다. 날짜 칸에서는 날짜를 먼저 찾는다.
+export function parseCellText(text: string, current: CellInput, date?: DateCell): CellInput {
   const trimmed = text.trim();
   if (trimmed === '') return { kind: 'empty' };
+  const day = date && parseDate(trimmed, date.date1904, new Date().getFullYear());
+  if (day !== undefined) return { kind: 'number', value: day };
   const number = toNumber(trimmed);
   if (number === undefined || (current.kind === 'text' && staysText(trimmed, current.value))) {
     return { kind: 'text', value: withoutAddedEnd(text, inputText(current)) };
@@ -31,7 +37,8 @@ function toNumber(text: string): number | undefined {
 }
 
 // 입력칸에 처음 넣어 둘 글자
-export function inputText(input: CellInput): string {
+export function inputText(input: CellInput, date?: DateCell): string {
   if (input.kind === 'empty') return '';
+  if (date && input.kind === 'number') return dateText(input.value, date.date1904) ?? String(input.value);
   return String(input.value);
 }
