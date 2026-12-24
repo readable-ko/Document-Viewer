@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { CellAddress, EditResult } from '@/engines/sheet/edit';
 import { asXlsx } from '@/engines/sheet/xls-to-xlsx';
+import { MentionButton } from './AiUi';
 import { EditTextarea } from './EditTextarea';
 import { MARK_COLORS, Swatch, type EditorUi } from './EditUi';
 
@@ -115,6 +116,9 @@ function CellDialog() {
 }
 
 function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCancel: () => void }) {
+  const askDraft = useSheetEditStore((s) => s.askDraft);
+  const openAsk = useSheetEditStore((s) => s.openAsk);
+  const mention = <MentionButton core={{ askDraft, openAsk }} place={`${at.sheet} ${at.cell} 칸`} />;
   const apply = useSheetEditStore((s) => s.apply);
   const isStale = useSheetEditStore((s) => s.result?.stale.some((a) => a.sheet === at.sheet && a.cell === at.cell) ?? false);
   const [text, setText] = useState(cell.editable ? inputText(cell.input, cell.date) : '');
@@ -144,6 +148,7 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
             앱이 이 칸을 계산하지 못해서 예전 값이 보여요. Excel에서 열면 맞게 바뀌어요.
           </p>
         )}
+        {mention}
         <Button type="button" onClick={onCancel} className="h-14 text-xl">
           확인
         </Button>
@@ -191,6 +196,7 @@ function CellForm({ target: { at, cell }, onCancel }: { target: CellTarget; onCa
             : '숫자 칸에 글자를 넣어요. 이 칸을 쓰는 합계에서 빠지거나 오류가 나올 수 있어요.'}
         </p>
       )}
+      {mention}
       <div className="grid grid-cols-2 gap-3">
         <Button type="button" variant="outline" onClick={onCancel} className="h-14 text-xl">
           취소

@@ -9,6 +9,7 @@ type AiPlugin = {
   status(): Promise<{ hasKey: boolean }>;
   saveKey(options: { key: string }): Promise<void>;
   checkKey(options: { key?: string }): Promise<{ status: number; body: string }>;
+  copiedKey(): Promise<{ key?: string }>;
   ask(options: { body: string }): Promise<{ status: number; body: string }>;
   listen(options: { prompt: string }): Promise<{ text?: string }>;
 };
@@ -24,6 +25,7 @@ const Ai = registerPlugin<AiPlugin>('Ai', {
     status: () => browser('status', {}),
     saveKey: (options: object) => browser('saveKey', options),
     checkKey: (options: object) => browser('checkKey', options),
+    copiedKey: () => browser('copiedKey', {}),
     ask: (options: object) => browser('ask', options),
     listen: (options: object) => browser('listen', options),
   },
@@ -31,6 +33,9 @@ const Ai = registerPlugin<AiPlugin>('Ai', {
 
 export const hasAiKey = async (): Promise<boolean> => (await Ai.status()).hasKey;
 export const saveAiKey = (key: string): Promise<void> => Ai.saveKey({ key });
+
+// 복사해 둔 글이 OpenAI 키면 그 키다. 키가 아닌 글은 안드로이드 쪽이 화면으로 넘기지 않는다
+export const copiedKey = async (): Promise<string | undefined> => (await Ai.copiedKey()).key;
 
 // unsure 는 키가 틀렸다고는 할 수 없는 때다. 연결이 안 되거나, 붐비거나, 권한이 모자란 키다
 export type KeyCheck = { kind: 'right' } | { kind: 'wrong' | 'unsure'; why: string };
@@ -107,7 +112,7 @@ function parse(text: string): unknown {
 }
 
 // 문서의 글이 어디로 가는지 알리고 받은 동의. 알리는 내용이 바뀌면 숫자를 올려 다시 묻는다
-const AGREED = 'ai-agreed-1';
+const AGREED = 'ai-agreed-2';
 export const hasAgreed = (): boolean => localStorage.getItem(AGREED) !== null;
 export const agree = (): void => localStorage.setItem(AGREED, new Date().toISOString());
 

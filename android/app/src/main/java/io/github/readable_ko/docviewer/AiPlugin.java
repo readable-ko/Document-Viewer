@@ -1,6 +1,8 @@
 package io.github.readable_ko.docviewer;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -89,6 +91,16 @@ public class AiPlugin extends Plugin {
     public void checkKey(PluginCall call) {
         String typed = call.getString("key");
         io.execute(() -> post(call, typed == null ? readKey() : typed, "{}", CHECK_TIMEOUT_MS));
+    }
+
+    /** 복사해 둔 글이 OpenAI 키일 때만 돌려준다. 다른 글은 화면으로 넘기지 않는다 */
+    @PluginMethod
+    public void copiedKey(PluginCall call) {
+        ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+        ClipData clip = clipboard.getPrimaryClip();
+        CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
+        String key = text == null ? "" : text.toString().replaceAll("\\s", "");
+        call.resolve(key.matches("sk-[A-Za-z0-9_-]{20,}") ? new JSObject().put("key", key) : new JSObject());
     }
 
     private static void post(PluginCall call, String key, String body, int readTimeout) {

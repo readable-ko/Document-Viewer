@@ -21,12 +21,15 @@ export type EditSpec<Place, Target, Edit, Result extends EditResult> = {
   outline: (bytes: Uint8Array) => Promise<Outline<Edit>>; // AI 에게 보낼 글
 };
 
+// 부탁 적는 창의 내용. message 는 AI 가 되물은 말이나 오류다
+export type AskDraft = { request: string; message: string | null; needsKey: boolean };
+
 // AI 흐름은 ask(부탁 적기) -> asking(답 기다리기) -> review(바뀔 곳 확인) 다. 확인을 받기 전에는 문서가 바뀌지 않는다
 export type EditMode<Target, Edit = unknown> =
   | { kind: 'off' } // 보기만
   | { kind: 'pick' } // 바꿀 곳 고르기
   | { kind: 'target'; target: Target } // 고른 곳 하나를 고치는 창
-  | { kind: 'ask'; request: string; message: string | null; needsKey: boolean } // message 는 AI 가 되물은 말이나 오류
+  | ({ kind: 'ask' } & AskDraft)
   | { kind: 'asking'; request: string }
   | { kind: 'review'; request: string; changes: AiChange<Edit>[]; leftOut: AiChange<Edit>[] }
   | { kind: 'working'; message: string } // 계산이나 저장 중. 다른 버튼은 막는다
@@ -45,6 +48,7 @@ export type EditCore = {
   result: EditResult | null; // steps 가 있을 때 마지막 결과
   savedSteps: readonly unknown[]; // 마지막으로 저장해서 보낸 때의 steps
   mode: EditMode<unknown>;
+  askDraft: AskDraft | null; // 부탁 적는 창을 닫을 때 남긴 글. 문서에서 칸을 보고 와도 이어 쓰고, 바꾸고 나면 비운다
   notice: string | null; // 아래 띠에 보여 줄 안내나 오류
   begin: (doc: OpenDoc) => void;
   end: () => void;
@@ -52,7 +56,8 @@ export type EditCore = {
   close: () => void; // 고치는 창이나 부탁하는 창을 닫는다
   undo: () => Promise<void>;
   saveAndShare: () => Promise<void>;
-  openAsk: () => void;
+  openAsk: (mention?: string) => void; // mention 은 적던 글 뒤에 붙일 자리 이름("견적 B2 칸")이다
+  typeAsk: (request: string) => void;
   sendAsk: (request: string) => Promise<void>;
   backToAsk: () => void; // 기다리기를 그만두거나, 바뀔 곳을 보고 다시 말하기
   acceptReview: (withLeftOut: boolean) => Promise<void>;
@@ -87,8 +92,8 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
   spec: EditSpec<Place, Target, Edit, Result>,
 ): UseBoundStore<StoreApi<EditState<Place, Target, Edit, Result>>> {
   type State = EditState<Place, Target, Edit, Result>;
-  const idle: Pick<State, 'session' | 'steps' | 'result' | 'savedSteps' | 'mode' | 'notice'> = {
-    session: null, steps: [], result: null, savedSteps: [], mode: { kind: 'off' }, notice: null,
+  const idle: Pick<State, 'session' | 'steps' | 'result' | 'savedSteps' | 'mode' | 'askDraft' | 'notice'> = {
+    session: null, steps: [], result: null, savedSteps: [], mode: { kind: 'off' }, askDraft: null, notice: null,
   };
 
   return create<State>()((setState, getState) => {
@@ -106,11 +111,11 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
       if (getState().session === session) setState(next);
     }
 
-    const addStep = (step: Edit[]) => run('바꾸는 중…', async (session) => {
+    const addStep = (step: Edit[], done: Partial<State> = {}) => run('바꾸는 중…', async (session) => {
       const steps = [...getState().steps, step];
       const result = await spec.apply(session.original, steps.flat());
       await keepDraft(session, steps);
-      return { steps, result };
+      return { steps, result, ...done };
     });
 
     return {
@@ -162,8 +167,17 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
       },
 
       close() {
-        const { kind } = getState().mode;
-        if (kind === 'target' || kind === 'ask') setState({ mode: { kind: 'pick' } });
+        const { mode } = getState();
+        if (mode.kind === 'target') setState({ mode: { kind: 'pick' } });
+        else if (mode.kind === 'ask') {
+          const { request, message, needsKey } = mode;
+          const typed = request.trim() !== '';
+          setState({
+            mode: { kind: 'pick' },
+            askDraft: typed ? { request, message, needsKey } : null,
+            notice: typed ? '적던 부탁은 그대로 있어요. AI 버튼을 누르면 이어서 쓸 수 있어요' : null,
+          });
+        }
       },
 
       async apply(edit) {
@@ -194,8 +208,17 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
         });
       },
 
-      openAsk() {
-        if (getState().mode.kind === 'pick') setState({ mode: { kind: 'ask', request: '', message: null, needsKey: false }, notice: null });
+      openAsk(mention) {
+        const { mode, askDraft } = getState();
+        if (mode.kind !== 'pick' && mode.kind !== 'target') return;
+        const draft = askDraft ?? { request: '', message: null, needsKey: false };
+        const request = mention ? `${draft.request.trim()} ${mention}`.trim() : draft.request;
+        setState({ mode: { kind: 'ask', ...draft, request }, notice: null });
+      },
+
+      typeAsk(request) {
+        const { mode } = getState();
+        if (mode.kind === 'ask') setState({ mode: { ...mode, request } });
       },
 
       async sendAsk(request) {
@@ -231,7 +254,9 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
       async acceptReview(withLeftOut) {
         const { mode } = getState();
         if (mode.kind !== 'review') return;
-        await addStep([...mode.changes, ...(withLeftOut ? mode.leftOut : [])].map((c) => c.edit));
+        // 바꾸지 못하면 부탁한 말을 다시 쓸 수 있게 남긴다
+        setState({ askDraft: { request: mode.request, message: null, needsKey: false } });
+        await addStep([...mode.changes, ...(withLeftOut ? mode.leftOut : [])].map((c) => c.edit), { askDraft: null });
       },
 
       requestLeave() {
@@ -239,7 +264,7 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
         if (s.mode.kind === 'working' || s.mode.kind === 'leave') return;
         // 고치는 창이 열려 있으면 창만 닫는다
         if (s.mode.kind === 'target' || s.mode.kind === 'ask') {
-          setState({ mode: { kind: 'pick' } });
+          s.close();
           return;
         }
         if (s.mode.kind === 'asking' || s.mode.kind === 'review') {

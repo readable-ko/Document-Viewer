@@ -60,9 +60,9 @@ export const useDocxEditStore = createEditStore({
 // 고치기가 없는 형식. 뒤로 가면 바로 닫는다
 const closeDocument = () => useDocStore.getState().closeDocument();
 const IDLE: EditCore = {
-  session: null, steps: [], result: null, savedSteps: [], mode: { kind: 'off' }, notice: null,
+  session: null, steps: [], result: null, savedSteps: [], mode: { kind: 'off' }, askDraft: null, notice: null,
   begin: () => {}, end: () => {}, toggle: () => {}, close: () => {}, undo: async () => {}, saveAndShare: async () => {},
-  openAsk: () => {}, sendAsk: async () => {}, backToAsk: () => {}, acceptReview: async () => {},
+  openAsk: () => {}, typeAsk: () => {}, sendAsk: async () => {}, backToAsk: () => {}, acceptReview: async () => {},
   requestLeave: closeDocument, stay: () => {}, leave: closeDocument,
 };
 

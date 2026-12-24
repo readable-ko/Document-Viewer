@@ -1,3 +1,4 @@
+import { Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useDocStore } from '@/app/store';
 import { OpenFileButton } from '@/components/OpenFileButton';
@@ -25,7 +26,13 @@ export function HomeScreen() {
     <div className="min-h-dvh bg-neutral-100">
       <div className="mx-auto max-w-2xl space-y-6 p-4 pt-8">
         <header className="space-y-1">
-          <h1 className="text-3xl font-bold">문서 보기</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-3xl font-bold">문서 보기</h1>
+            <Button type="button" variant="outline" onClick={() => setSheet('ai')} className="h-12 gap-2 px-4 text-lg">
+              <Sparkles className="size-5 text-violet-700" />
+              AI 설정
+            </Button>
+          </div>
           <p className="text-lg text-neutral-600">한글, 워드, 엑셀, PPT, PDF 파일을 볼 수 있어요</p>
         </header>
 
@@ -51,8 +58,7 @@ export function HomeScreen() {
           />
         </section>
 
-        <footer className="flex flex-wrap justify-center gap-2 border-t pt-4">
-          <Button type="button" variant="ghost" onClick={() => setSheet('ai')} className="h-12 px-4 text-lg text-neutral-700">AI 설정</Button>
+        <footer className="flex justify-center border-t pt-4">
           <Button type="button" variant="ghost" onClick={() => setSheet('privacy')} className="h-12 px-4 text-lg text-neutral-700">개인정보 안내</Button>
         </footer>
         <AiSettings open={sheet === 'ai'} onClose={closeSheet} />

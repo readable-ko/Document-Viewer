@@ -17,9 +17,10 @@ const WRONG_KEY = refusal(401, 'Incorrect API key provided: sk-xxx***xxx.', 'inv
 const NO_SCOPE = refusal(401, 'You have insufficient permissions for this operation. Missing scopes: model.request.', 'missing_scope');
 
 async function fakeAi(page: Page, replies: { status: number; body: string }[], { ready = true, heard = '', wait = Promise.resolve() } = {}) {
+  // copied 는 안드로이드가 복사한 글에서 찾아 준 키다. 키가 아니면 없다
   // check 는 키를 확인할 때 OpenAI 가 줄 답이다. 맞는 키는 빈 부탁이라는 400 을 받는다. null 은 연결 안 됨
-  const phone = { key: ready ? KEY : '', sent: [] as string[], check: RIGHT_KEY as { status: number; body: string } | null, checked: [] as (string | undefined)[] };
-  if (ready) await page.evaluate(() => localStorage.setItem('ai-agreed-1', 'test'));
+  const phone = { key: ready ? KEY : '', sent: [] as string[], check: RIGHT_KEY as { status: number; body: string } | null, checked: [] as (string | undefined)[], copied: undefined as string | undefined };
+  if (ready) await page.evaluate(() => localStorage.setItem('ai-agreed-2', 'test'));
   await page.route('**/__native/ai/*', async (route) => {
     const options = route.request().postDataJSON() as { key?: string; body?: string };
     const method = route.request().url().split('/').pop();
@@ -32,6 +33,7 @@ async function fakeAi(page: Page, replies: { status: number; body: string }[], {
       phone.checked.push(options.key);
       return phone.check ? route.fulfill({ json: phone.check }) : route.abort();
     }
+    if (method === 'copiedKey') return route.fulfill({ json: { key: phone.copied } });
     if (method === 'listen') return route.fulfill({ json: heard ? { text: heard } : {} });
     phone.sent.push((JSON.parse(options.body ?? '') as { messages: { content: string }[] }).messages[1].content);
     const reply = replies.shift();
@@ -160,6 +162,38 @@ test('AI 가 되물으면 보여 주고, 말로 덧붙여 다시 보낸다', asy
   expect(phone.sent[1]).toContain('요청: 7로 바꿔 수량이야');
 });
 
+test('칸을 보러 창을 닫아도 적던 말과 AI 의 물음이 남고, 누른 칸을 부탁에 넣는다', async ({ page }) => {
+  const phone = await fakeAi(page, [answer({}, '어느 칸을 바꿀까요?'), answer({ '1!B2': '7' })]);
+  await openAsk(page);
+  await ask(page, '수량 7개로');
+  await expect(page.getByText('어느 칸을 바꿀까요?')).toBeVisible();
+  await box(page).fill('수량을 7개로');
+  await page.keyboard.press('Escape'); // 창 밖을 누른 것과 같다
+  await expect(page.getByText('적던 부탁은 그대로 있어요')).toBeVisible();
+
+  // 수식 칸에서도 넣을 수 있다. 칸만 보고 닫아도 남는다
+  await cell(page, '견적', 'B4').click();
+  await button(page, '확인').click();
+  await cell(page, '견적', 'B2').click();
+  await button(page, '이 칸을 AI 부탁에 넣기').click();
+  await expect(box(page)).toHaveValue('수량을 7개로 견적 B2 칸');
+  await expect(page.getByText('어느 칸을 바꿀까요?')).toBeVisible();
+  await button(page, '닫기').click();
+  await askButton(page).click();
+  await button(page, '보내기').click();
+  await expect(changes(page)).toHaveCount(1);
+  expect(phone.sent[1]).toContain('요청: 수량을 7개로 견적 B2 칸');
+
+  // 바꾸고 나면 비운다
+  await button(page, '1곳 바꾸기').click();
+  await expect(cell(page, '견적', 'B4')).toHaveText('10,500');
+  await cell(page, '견적', 'B2').click();
+  await expect(button(page, '이 칸을 AI 부탁에 넣기')).toBeHidden();
+  await button(page, '취소').click();
+  await askButton(page).click();
+  await expect(box(page)).toHaveValue('');
+});
+
 test('바뀔 곳이 틀리면 바꾸지 않고 다시 말할 수 있다', async ({ page }) => {
   await fakeAi(page, [answer({ '1!B2': '7' })]);
   await openAsk(page);
@@ -281,6 +315,39 @@ test('부탁하는 창에서 언제든 들어 있는 키를 확인할 수 있다
   await button(page, '닫기').last().click();
   await expect(box(page)).toHaveValue('수량 7개로');
   expect(phone.sent).toEqual([]);
+});
+
+test('복사한 키는 단추 한 번으로 확인하고 넣는다', async ({ page }) => {
+  const phone = await fakeAi(page, [], { ready: false });
+  await button(page, 'AI 설정').click();
+  const key = page.getByLabel('OpenAI API 키');
+  await button(page, '복사한 키 붙여넣기').click();
+  await expect(page.getByText('복사한 글이 OpenAI 키가 아니에요')).toBeVisible();
+  await expect(key).toHaveValue('');
+  expect(phone.checked).toEqual([]);
+
+  phone.copied = KEY;
+  phone.check = WRONG_KEY;
+  await button(page, '복사한 키 붙여넣기').click();
+  await expect(page.getByText('적은 키를 넣지 않았어요')).toBeVisible();
+  expect(phone.key).toBe('');
+
+  phone.check = RIGHT_KEY;
+  await button(page, '복사한 키 붙여넣기').click();
+  await expect(page.getByText('맞는 키예요. 넣어 두었어요')).toBeVisible();
+  expect(phone.key).toBe(KEY);
+});
+
+test('AI 설정은 첫 화면 맨 위에 있고, 보이게 한 긴 키는 잘리지 않는다', async ({ page }) => {
+  await fakeAi(page, []);
+  await expect(button(page, 'AI 설정')).toBeInViewport({ ratio: 1 });
+  const [settings, open] = await Promise.all([button(page, 'AI 설정').boundingBox(), button(page, '파일 열기').boundingBox()]);
+  expect(settings!.y + settings!.height).toBeLessThanOrEqual(open!.y);
+  await button(page, 'AI 설정').click();
+  const key = page.getByLabel('OpenAI API 키');
+  await button(page, '키 보기').click();
+  await key.fill(`sk-${'x'.repeat(161)}`);
+  expect(await key.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
 });
 
 test('확인하는 동안 닫으면 키를 넣지 않는다', async ({ page }) => {

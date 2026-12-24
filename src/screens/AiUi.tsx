@@ -1,7 +1,7 @@
-import { Eye, EyeOff, KeyRound, Mic, Sparkles } from 'lucide-react';
+import { ClipboardPaste, Eye, EyeOff, KeyRound, Mic, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import type { AiChange } from '@/ai/answer';
-import { agree, checkAiKey, hasAgreed, hasAiKey, listen, saveAiKey } from '@/app/ai';
+import { agree, checkAiKey, copiedKey, hasAgreed, hasAiKey, listen, saveAiKey } from '@/app/ai';
 import { interceptBack } from '@/app/back-button';
 import type { EditCore, EditMode } from '@/app/edit-store';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -46,6 +46,17 @@ function SetupSheet({ open, onClose, children }: { open: boolean; onClose: () =>
   return <BottomSheet open={open} onClose={onClose}>{open && children}</BottomSheet>;
 }
 
+// 부탁하던 중에 누른 자리를 부탁하는 글에 넣는다. 화면에는 칸 이름이 보이지 않아서, 외워 와서 적게 하지 않으려는 것이다
+export function MentionButton({ core, place }: { core: Pick<EditCore, 'askDraft' | 'openAsk'>; place: string }) {
+  if (!core.askDraft) return null;
+  return (
+    <Button type="button" variant="outline" onClick={() => core.openAsk(place)} className="h-14 w-full gap-2 border-2 border-violet-600 text-lg text-violet-800">
+      <Sparkles className="size-6" />
+      이 칸을 AI 부탁에 넣기
+    </Button>
+  );
+}
+
 // 첫 화면과 부탁하는 창의 "AI 설정". 키를 확인하고 바꾸거나 지운다
 export function AiSettings({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [hasKey, setHasKey] = useState<boolean | null>(null);
@@ -71,6 +82,7 @@ function Consent({ onAgree, onClose }: { onAgree: () => void; onClose: () => voi
       </DialogDescription>
       <ul className="list-disc space-y-2 pl-6 text-lg leading-relaxed">
         <li>문서에 적힌 이름, 전화번호, 금액도 함께 가요.</li>
+        <li>엑셀은 세율처럼 숫자가 든 수식도 함께 가요.</li>
         <li>파일과 그림, 화면에 보이지 않는 엑셀 칸은 보내지 않아요.</li>
         <li>밖으로 내보내면 안 되는 문서에는 쓰지 마세요.</li>
       </ul>
@@ -107,8 +119,8 @@ function KeyForm({ hasKey, onSaved, onClose }: { hasKey: boolean; onSaved: () =>
   };
 
   // 넣기 전에 확인해서, 잘못 붙여 넣은 키가 쓰던 키를 덮지 않게 한다
-  const submit = async () => {
-    const typed = key.replace(/\s/g, '');
+  const submit = async (value: string) => {
+    const typed = value.replace(/\s/g, '');
     if (!/^sk-[\w-]{20,}$/.test(typed)) {
       setStep({ kind: 'typing', note: 'sk- 로 시작하는 OpenAI 키를 통째로 붙여 넣어 주세요' });
       return;
@@ -123,6 +135,16 @@ function KeyForm({ hasKey, onSaved, onClose }: { hasKey: boolean; onSaved: () =>
         note: result.kind === 'right' ? '맞는 키예요. 넣어 두었어요.' : `키를 넣어 두었지만 확인하지 못했어요. ${result.why}`,
       }));
     }
+  };
+  const paste = async () => {
+    const copied = await copiedKey().catch(() => undefined);
+    if (!open.current) return;
+    if (!copied) {
+      setStep({ kind: 'typing', note: '복사한 글이 OpenAI 키가 아니에요. sk- 로 시작하는 키를 복사한 뒤 다시 눌러 주세요.' });
+      return;
+    }
+    setKey(copied);
+    await submit(copied);
   };
   const checkStored = async () => {
     setStep({ kind: 'checking' });
@@ -158,7 +180,7 @@ function KeyForm({ hasKey, onSaved, onClose }: { hasKey: boolean; onSaved: () =>
     <form
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        void submit();
+        void submit(key);
       }}
       className="edit-form"
     >
@@ -167,8 +189,12 @@ function KeyForm({ hasKey, onSaved, onClose }: { hasKey: boolean; onSaved: () =>
         {hasKey ? 'AI 키가 들어 있어요. 바꾸려면 새 키를 넣으세요.' : 'AI로 고치려면 OpenAI API 키가 필요해요. 쓴 만큼 키 주인에게 돈이 나가요.'}
         {' '}키는 이 휴대폰에만 잠가서 보관하고, 맞는 키인지 OpenAI에 물어봐요.
       </DialogDescription>
+      <Button type="button" variant="outline" disabled={checking} onClick={() => void paste()} className="h-14 w-full gap-2 border-2 border-violet-600 text-lg text-violet-800">
+        <ClipboardPaste className="size-6" />
+        복사한 키 붙여넣기
+      </Button>
       {shown
-        ? <textarea {...field} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field-sizing-content min-h-16 w-full resize-none rounded-xl border-2 border-neutral-400 px-4 py-3 font-mono text-xl break-all outline-none focus:border-blue-600" />
+        ? <textarea {...field} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field-sizing-content min-h-16 w-full shrink-0 resize-none rounded-xl border-2 border-neutral-400 px-4 py-3 font-mono text-xl break-all outline-none focus:border-blue-600" />
         : <input {...field} type="password" className="h-16 w-full rounded-xl border-2 border-neutral-400 px-4 text-2xl outline-none focus:border-blue-600" />}
       <Button type="button" variant="ghost" onClick={() => setShown(!shown)} className="h-12 self-start gap-2 text-lg">
         {shown ? <EyeOff className="size-6" /> : <Eye className="size-6" />}
@@ -210,7 +236,7 @@ export function AiDialog({ core }: { core: EditCore }) {
 }
 
 function AskForm({ core, mode }: { core: EditCore; mode: Extract<EditMode<unknown>, { kind: 'ask' | 'asking' }> }) {
-  const [text, setText] = useState(mode.request);
+  const text = mode.request;
   const [micError, setMicError] = useState<string | null>(null);
   const [keyOpen, setKeyOpen] = useState(false);
   const waiting = mode.kind === 'asking';
@@ -254,14 +280,14 @@ function AskForm({ core, mode }: { core: EditCore; mode: Extract<EditMode<unknow
               onClick={() => {
                 setMicError(null);
                 // 되물은 말에 답할 때는 앞에 한 말 뒤에 붙인다
-                listen().then((heard) => heard && setText((now) => (now.trim() ? `${now.trim()} ${heard}` : heard)), (e: unknown) => setMicError(e instanceof Error ? e.message : String(e)));
+                listen().then((heard) => heard && core.typeAsk(`${text.trim()} ${heard}`.trim()), (e: unknown) => setMicError(e instanceof Error ? e.message : String(e)));
               }}
               className="h-16 w-full gap-2 text-xl"
             >
               <Mic className="size-7" />
               눌러서 말하기
             </Button>
-            <EditTextarea label="부탁할 말" value={text} multiline={false} focus={false} onChange={setText} onSubmit={send} />
+            <EditTextarea label="부탁할 말" value={text} multiline={false} focus={false} onChange={core.typeAsk} onSubmit={send} />
       
     </>
       )}
