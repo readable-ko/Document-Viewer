@@ -52,7 +52,7 @@ npx playwright show-report .screen/report
 
 ## AI 정확도 시험
 
-AI가 말한 대로 고치는지는 문제 26개로 잽니다. 문제는 `tools/ai-cases.ts`에 있고 문서는 모두 가짜입니다.
+AI가 말한 대로 고치는지는 문제 40개로 잽니다. 문제는 `tools/ai-cases.ts`에 있고 문서는 모두 가짜입니다.
 
 채점이 맞는지는 가짜 답으로 봅니다. 돈이 들지 않습니다.
 
@@ -60,7 +60,7 @@ AI가 말한 대로 고치는지는 문제 26개로 잽니다. 문제는 `tools/
 node tools/ai-eval.ts 정답
 ```
 
-진짜 AI는 `haiku`(Claude Haiku 5.5), `luna`(GPT-6 Luna), `solar`(Solar Mini 4.5)입니다. 키를 한 번 넣고 시험합니다. 마지막 숫자는 26문제를 몇 번 되풀이할지입니다.
+진짜 AI는 `haiku`(Claude Haiku 5.5), `luna`(GPT-6 Luna), `solar`(Solar Mini 4.5)입니다. 키를 한 번 넣고 시험합니다. 세 번 되풀이하면 하나에 0.05달러 안쪽이 듭니다. 마지막 숫자는 40문제를 몇 번 되풀이할지입니다.
 
 ```powershell
 node tools/ai-keys.ts haiku

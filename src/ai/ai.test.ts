@@ -55,6 +55,21 @@ test('엑셀은 칸 주소와 값만 적고, 수식은 =, 숨긴 것은 뺀다',
   ].join('\n'));
 });
 
+test('보이는 시트가 하나면 시트 번호 없이 주고받는다', async () => {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('견적').addRow(['수량', 3]);
+  wb.addWorksheet('숨김', { state: 'hidden' }).addRow(['비밀']);
+  const one = await outlineSheets(new Uint8Array(await wb.xlsx.writeBuffer()));
+  assert.equal(one.text, 'A1:수량\tB1:3');
+  for (const id of ['B1', '1!B1']) {
+    const checked = await checkAnswer(answer({ [id]: '5' }), one);
+    assert.deepEqual(checked.kind === 'changes' && checked.changes[0], { id: 'B1', before: '3', after: '5', edit: { at: { sheet: '견적', cell: 'B1' }, input: { kind: 'number', value: 5 } } });
+  }
+  assert.equal((await checkAnswer(answer({ '2!B1': '5' }), one)).kind, 'rejected');
+  // 시트가 여럿이면 번호 없는 자리를 짐작하지 않는다
+  assert.equal((await checkAnswer(answer({ B2: '5' }), sheets)).kind, 'rejected');
+});
+
 test('엑셀 답은 사람이 칸에 적은 것과 같은 값이 되고 수식도 다시 계산된다', async () => {
   const checked = await checkAnswer(answer({ '1!C2': '2,000', '1!B4': '2026-04-01', '1!A5': '비고⏎협의', '2!A1': '마침' }), sheets);
   assert.equal(checked.kind, 'changes');

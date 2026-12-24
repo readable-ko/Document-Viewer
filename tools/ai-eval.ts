@@ -62,16 +62,19 @@ function describe(checked: Checked<unknown>): string {
   return checked.changes.map((c) => `${c.id} ${JSON.stringify(c.before)} → ${JSON.stringify(c.after)}`).join(', ');
 }
 
+const AT_ONCE = 4;
+
 export async function runCases(complete: Complete, cases = CASES): Promise<Score[]> {
   const docs = await makeDocs();
-  const scores: Score[] = [];
-  // 회사마다 1분에 받는 요청 수가 달라서 하나씩 보낸다
-  for (const task of cases) {
+  const solve = (task: AiCase): Promise<Score> => {
     const bytes = docs[task.doc];
-    if (task.doc === 'docx') scores.push(await grade({ outline: outlineDocx, apply: applyDocxEdits }, bytes, task, complete));
-    else if (task.doc === 'hwp') scores.push(await grade({ outline: outlineHwp, apply: async (b, edits) => applyHwpEdits(b, edits) }, bytes, task, complete));
-    else scores.push(await grade({ outline: outlineSheets, apply: applyCellEdits }, bytes, task, complete));
-  }
+    if (task.doc === 'docx') return grade({ outline: outlineDocx, apply: applyDocxEdits }, bytes, task, complete);
+    if (task.doc === 'hwp') return grade({ outline: outlineHwp, apply: async (b, edits) => applyHwpEdits(b, edits) }, bytes, task, complete);
+    return grade({ outline: outlineSheets, apply: applyCellEdits }, bytes, task, complete);
+  };
+  const scores: Score[] = [];
+  // 회사마다 1분에 받는 요청 수가 있어서 조금씩만 함께 보낸다
+  for (let i = 0; i < cases.length; i += AT_ONCE) scores.push(...(await Promise.all(cases.slice(i, i + AT_ONCE).map(solve))));
   return scores;
 }
 
@@ -86,7 +89,7 @@ export const FAKES: Record<string, Complete> = {
   정답: async (_, { expect }) => (expect === 'ask' ? reply({}, '어디를 바꿀까요?') : reply(firstOf(expect))),
   // 맞는 답에 말하지 않은 곳을 하나 더 바꾼다. 되물어야 할 때도 바꾼다
   오답: async (_, { doc, expect }) => {
-    const extra: Record<string, string> = doc === 'docx' || doc === 'hwp' ? { 0: '엉뚱한 제목' } : { '1!A1': '엉뚱한 제목' };
+    const extra: Record<string, string> = { [{ quote: '1!A1', trap: '1!A1', works: 'A1', docx: '0', hwp: '0' }[doc]]: '엉뚱한 제목' };
     return reply({ ...(expect === 'ask' ? {} : firstOf(expect)), ...extra });
   },
 };
