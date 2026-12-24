@@ -3,11 +3,37 @@ import { test } from 'node:test';
 import { completionText, lunaRequest } from '../ai/luna.ts';
 import { AiKeyError, failure, localToday } from './ai.ts';
 
-test('키가 틀렸을 때만 키를 다시 넣게 하고, 서버가 준 글은 보여 주지 않는다', () => {
+test('키가 틀렸을 때만 키를 다시 넣게 하고, 서버가 준 글의 키는 보여 주지 않는다', () => {
   const body = JSON.stringify({ error: { message: 'Incorrect API key provided: sk-abc***xyz', code: 'invalid_api_key' } });
   for (const status of [401, 403]) assert.ok(failure(status, body) instanceof AiKeyError);
   for (const status of [400, 429, 500, 503]) assert.ok(!(failure(status, body) instanceof AiKeyError));
   for (const status of [400, 401, 403, 429, 500]) assert.doesNotMatch(failure(status, body).message, /sk-/);
+});
+
+test('OpenAI가 적어 보낸 까닭을 읽어 나눠 알린다. 키 자체가 틀렸을 때만 못 쓰는 키다', () => {
+  const read = (status: number, error: { code?: string | null; message: string }) => {
+    const e = failure(status, JSON.stringify({ error }));
+    assert.ok(e instanceof AiKeyError);
+    return e;
+  };
+  const wrong = read(401, { code: 'invalid_api_key', message: 'Incorrect API key provided: sk-abc***xyz. You can find your API key at' });
+  assert.match(wrong.message, /모르는 키/);
+  assert.equal(wrong.badKey, true);
+
+  const expired = read(401, { code: null, message: 'This API key has expired.' });
+  assert.match(expired.message, /기한이 끝난 키/);
+  assert.equal(expired.badKey, true);
+
+  const scope = read(401, { code: 'missing_scope', message: 'You have insufficient permissions for this operation. Missing scopes: model.request.' });
+  assert.match(scope.message, /권한이 없어요/);
+  assert.equal(scope.badKey, false);
+
+  // 모르는 까닭은 받은 글을 보여 주되 키는 지운다. OpenAI 는 짧은 키를 가리지 않고 되돌려 준다
+  const other = read(401, { message: 'Your IP is not authorized. Key sk-short1' });
+  assert.match(other.message, /Your IP is not authorized\. Key \(키\)/);
+  assert.equal(other.badKey, false);
+  assert.match(failure(404, '{"error":{"code":"model_not_found","message":"The model does not exist"}}').message, /The model does not exist/);
+  assert.match(failure(401, '').message, /키를 다시 넣어/);
 });
 
 test('돈이 떨어진 것과 잠깐 붐비는 것을 나눠 알린다', () => {

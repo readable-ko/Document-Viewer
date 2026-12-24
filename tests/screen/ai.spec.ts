@@ -11,9 +11,14 @@ const answer = (changes: Record<string, string>, question = '') => ({
   body: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ changes: Object.entries(changes).map(([id, text]) => ({ id, text })), question }) } }] }),
 });
 
+const refusal = (status: number, message: string, code: string | null = null) => ({ status, body: JSON.stringify({ error: { message, code } }) });
+const RIGHT_KEY = refusal(400, 'you must provide a model parameter');
+const WRONG_KEY = refusal(401, 'Incorrect API key provided: sk-xxx***xxx.', 'invalid_api_key');
+const NO_SCOPE = refusal(401, 'You have insufficient permissions for this operation. Missing scopes: model.request.', 'missing_scope');
+
 async function fakeAi(page: Page, replies: { status: number; body: string }[], { ready = true, heard = '', wait = Promise.resolve() } = {}) {
-  // check 는 키를 확인할 때 OpenAI 가 줄 상태 번호다. 맞는 키는 400(빈 부탁), 틀린 키는 401, 0 은 연결 안 됨
-  const phone = { key: ready ? KEY : '', sent: [] as string[], check: 400, checked: [] as (string | undefined)[] };
+  // check 는 키를 확인할 때 OpenAI 가 줄 답이다. 맞는 키는 빈 부탁이라는 400 을 받는다. null 은 연결 안 됨
+  const phone = { key: ready ? KEY : '', sent: [] as string[], check: RIGHT_KEY as { status: number; body: string } | null, checked: [] as (string | undefined)[] };
   if (ready) await page.evaluate(() => localStorage.setItem('ai-agreed-1', 'test'));
   await page.route('**/__native/ai/*', async (route) => {
     const options = route.request().postDataJSON() as { key?: string; body?: string };
@@ -25,7 +30,7 @@ async function fakeAi(page: Page, replies: { status: number; body: string }[], {
     }
     if (method === 'checkKey') {
       phone.checked.push(options.key);
-      return phone.check === 0 ? route.abort() : route.fulfill({ json: { status: phone.check } });
+      return phone.check ? route.fulfill({ json: phone.check }) : route.abort();
     }
     if (method === 'listen') return route.fulfill({ json: heard ? { text: heard } : {} });
     phone.sent.push((JSON.parse(options.body ?? '') as { messages: { content: string }[] }).messages[1].content);
@@ -175,10 +180,10 @@ test('수식 칸을 바꾸려는 답은 맞는 칸이 섞여 있어도 쓰지 �
 });
 
 test('키가 끝났으면 새 키를 넣게 하고, 키를 넣는 것만으로는 다시 보내지 않는다', async ({ page }) => {
-  const phone = await fakeAi(page, [{ status: 401, body: '{"error":{"message":"bad key sk-abc"}}' }, answer({ '1!B2': '7' })]);
+  const phone = await fakeAi(page, [WRONG_KEY, answer({ '1!B2': '7' })]);
   await openAsk(page);
   await ask(page, '수량 7개로');
-  await expect(page.getByText('AI 키가 맞지 않거나 기한이 끝났어요')).toBeVisible();
+  await expect(page.getByText('OpenAI가 모르는 키예요')).toBeVisible();
   await button(page, 'AI 설정 열기').click();
   await page.getByLabel('OpenAI API 키').fill(`${KEY}2`);
   await button(page, '키 넣기').click();
@@ -219,7 +224,7 @@ for (const [name, id] of [['docx-form.docx', '0'], ['hwp-form.hwp', '0']] as con
 
 test('틀린 키는 넣지 않고 알려 주며, 들어 있던 키는 그대로 둔다', async ({ page }) => {
   const phone = await fakeAi(page, []);
-  phone.check = 401;
+  phone.check = WRONG_KEY;
   await button(page, 'AI 설정').click();
   const key = page.getByLabel('OpenAI API 키');
   await key.fill(`${KEY}wrong`);
@@ -232,7 +237,7 @@ test('틀린 키는 넣지 않고 알려 주며, 들어 있던 키는 그대로 
   await expect(key).toHaveAttribute('type', 'password');
   await button(page, '키 보기').click();
   await expect(key).not.toHaveAttribute('type', 'password');
-  phone.check = 400;
+  phone.check = RIGHT_KEY;
   await key.fill(`${KEY}\nright`);
   await button(page, '키 넣기').click();
   await expect(page.getByText('맞는 키예요')).toBeVisible();
@@ -241,14 +246,19 @@ test('틀린 키는 넣지 않고 알려 주며, 들어 있던 키는 그대로 
   await expect(page.getByRole('dialog')).toBeHidden();
 });
 
-for (const check of [0, 403, 429, 503]) {
-  test(`확인할 수 없으면 넣되, 확인하지 못했다고 알린다: ${check}`, async ({ page }) => {
+for (const [name, check, why] of [
+  ['연결 안 됨', null, '인터넷이 되는지'],
+  ['권한 없는 키', NO_SCOPE, '권한이 없어요'],
+  ['붐빔', refusal(429, 'Rate limit reached', 'rate_limit_exceeded'), '부탁이 많아요'],
+  ['서버 멈춤', { status: 503, body: '' }, '잠시 멈췄어요'],
+] as const) {
+  test(`키가 틀렸다는 답이 아니면 넣되, 까닭을 알린다: ${name}`, async ({ page }) => {
     const phone = await fakeAi(page, [], { ready: false });
     phone.check = check;
     await button(page, 'AI 설정').click();
     await page.getByLabel('OpenAI API 키').fill(KEY);
     await button(page, '키 넣기').click();
-    await expect(page.getByText('맞는지는 확인하지 못했어요')).toBeVisible();
+    await expect(page.getByText('키를 넣어 두었지만 확인하지 못했어요')).toContainText(why);
     expect(phone.key).toBe(KEY);
   });
 }
@@ -260,12 +270,12 @@ test('부탁하는 창에서 언제든 들어 있는 키를 확인할 수 있다
   await button(page, 'AI 설정 열기').click();
   await button(page, '들어 있는 키 확인하기').click();
   await expect(page.getByText('들어 있는 키는 맞는 키예요')).toBeVisible();
-  phone.check = 401;
+  phone.check = WRONG_KEY;
   await button(page, '들어 있는 키 확인하기').click();
-  await expect(page.getByText('들어 있는 키는 OpenAI가 모르는 키예요')).toBeVisible();
-  phone.check = 0;
+  await expect(page.getByText('들어 있는 키는 쓸 수 없어요. OpenAI가 모르는 키예요')).toBeVisible();
+  phone.check = null;
   await button(page, '들어 있는 키 확인하기').click();
-  await expect(page.getByText('들어 있는 키를 지금은 확인하지 못했어요')).toBeVisible();
+  await expect(page.getByText('들어 있는 키를 확인하지 못했어요. AI에 연결하지 못했어요')).toBeVisible();
   // 들어 있는 키는 화면이 모른다. 안드로이드에 키 없이 부탁한다
   expect(phone.checked).toEqual([undefined, undefined, undefined]);
   await button(page, '닫기').last().click();
@@ -279,7 +289,7 @@ test('확인하는 동안 닫으면 키를 넣지 않는다', async ({ page }) =
   const wait = new Promise<void>((resolve) => (release = resolve));
   await page.route('**/__native/ai/checkKey', async (route) => {
     await wait;
-    await route.fulfill({ json: { status: 400 } });
+    await route.fulfill({ json: RIGHT_KEY });
   });
   await button(page, 'AI 설정').click();
   await page.getByLabel('OpenAI API 키').fill(`${KEY}2`);
