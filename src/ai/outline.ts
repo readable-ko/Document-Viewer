@@ -6,7 +6,10 @@ export type Outline<Edit> = {
   text: string;
   // AI 가 답한 자리를 원본에서 다시 찾는다. 사람이 그 자리를 눌렀을 때와 같은 함수로 읽는다
   find: (id: string) => Promise<Spot<Edit>>;
+  // 바꾼 자리와 이름도 값도 같은데 바꾸지 않은 자리. 견적서의 "제관공"처럼 되풀이되는 줄을 AI 가 하나씩 빠뜨린다
+  similar: (changed: string[]) => Similar[];
 };
+export type Similar = { id: string; label: string; before: string };
 
 export type Spot<Edit> =
   // id 는 정식 이름이다. 합친 칸은 어느 칸으로 말해도 왼쪽 위 칸이 된다

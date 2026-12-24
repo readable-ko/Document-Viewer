@@ -1,11 +1,11 @@
 import { inputText, parseCellText } from '../app/cell-input.ts';
 import { decodeCell, encodeCol } from '../engines/sheet/grid.ts';
 import { listSheets, readCellForEdit, type CellEdit, type ListedSheet } from '../engines/sheet/edit.ts';
-import { fromLine, NO_SUCH_SPOT, toLine, withinLimit, type Outline, type Spot } from './outline.ts';
+import { fromLine, NO_SUCH_SPOT, toLine, withinLimit, type Outline, type Similar, type Spot } from './outline.ts';
 
 const ONE_SHEET = '엑셀 문서다. 한 줄이 시트의 한 줄이고 칸은 탭으로 나뉜다. 자리는 칸 주소로 답한다(예: B2).';
 const MANY_SHEETS = `엑셀 문서다. "[1] 이름" 은 시트 번호와 이름이고, 그 아래는 한 줄이 시트의 한 줄이다. 칸은 탭으로 나뉜다.
-자리는 "시트번호!칸" 으로 답한다(예: 1!B2).`;
+자리는 "시트번호!칸" 이다(예: 2!B7). 문서에 적힌 자리를 그대로 옮겨 답한다.`;
 const CELLS = `글이 없는 칸은 빈 칸이고, 빈 칸에도 넣을 수 있다.
 숫자는 쉼표, 단위, % 없이 적는다. 숫자가 있던 칸에도 사용자가 말하면 "협의" 같은 글을 넣을 수 있다. 0.1 처럼 적힌 비율은 10% 를 뜻한다. 날짜는 2026-03-11 처럼 적는다.`;
 
@@ -16,6 +16,11 @@ const EXTRA_COLS = 3;
 type Box = { from: { r: number; c: number }; to: { r: number; c: number } };
 type Page = { name: string; hiddenRows: Set<number>; hiddenCols: ListedSheet['hiddenCols']; merges: Box[]; end: { r: number; c: number }; filled: Set<string> };
 
+// 줄의 이름(첫 글자 칸)과 그 줄에서 고칠 수 있는 칸 하나
+type Item = Similar & { column: string };
+// 이름 앞의 "①", "(1)", "2.", "가." 같은 번호와 띄어쓰기를 뺀다. 번호는 줄마다 달라서 같은 이름을 찾는 데 방해가 된다
+const nameOf = (text: string) => text.replace(/^(?:\s|[\u2460-\u24ff]|\(?\d+[.)]|[가나다라마바사아자차카타파하][.)](?=\s))+/, '').replace(/\s+/g, '');
+
 const isHiddenCol = (cols: ListedSheet['hiddenCols'], c: number) => cols.some((x) => c >= x.from && c <= x.to);
 
 function toBox(ref: string): Box {
@@ -24,33 +29,37 @@ function toBox(ref: string): Box {
 }
 
 // 숨긴 시트, 줄, 열은 빼고 보낸다. 사용자가 보지 못하는 원가 같은 값이 새어 나가거나 모르게 바뀌면 안 된다
-// 시트가 하나면 번호를 쓰지 않는다. 쓰게 하면 AI 가 표의 번호와 헷갈리거나 빼먹는다(2026-12-24 시험)
+// 시트가 하나면 번호를 쓰지 않고, 여럿이면 칸마다 붙인다. 시트 이름 옆에만 적으면 AI 가 번호를 틀리거나 빼먹는다(2026-12-24 시험)
 export async function outlineSheets(bytes: Uint8Array): Promise<Outline<CellEdit>> {
+  const visible = (await listSheets(bytes)).filter((sheet) => !sheet.hidden);
+  const single = visible.length === 1;
   const pages: Page[] = [];
   const lines: string[] = [];
-  for (const sheet of await listSheets(bytes)) {
-    if (sheet.hidden) continue;
+  const items: Item[] = [];
+  for (const sheet of visible) {
     const page: Page = {
       name: sheet.name, hiddenRows: new Set(), hiddenCols: sheet.hiddenCols, merges: sheet.merges.map(toBox), end: { r: 0, c: 0 }, filled: new Set(),
     };
     pages.push(page);
-    lines.push(`[${pages.length}] ${toLine(sheet.name)}`);
+    const prefix = single ? '' : `${pages.length}!`;
+    if (!single) lines.push(`[${pages.length}] ${toLine(sheet.name)}`);
     for (const { row, hidden, cells } of sheet.rows) {
       if (hidden) page.hiddenRows.add(row - 1);
       const shown: string[] = [];
+      let label = '';
       for (const { cell, input, date, formula } of cells) {
         const { r, c } = decodeCell(cell);
         page.end = { r: Math.max(page.end.r, r), c: Math.max(page.end.c, c) };
         page.filled.add(cell);
         if (hidden || isHiddenCol(sheet.hiddenCols, c)) continue;
-        shown.push(`${cell}${formula ? '=' : ':'}${toLine(inputText(input, date)).replaceAll('\t', ' ')}`);
+        const text = inputText(input, date);
+        shown.push(`${prefix}${cell}${formula ? '=' : ':'}${toLine(text).replaceAll('\t', ' ')}`);
+        if (!label && input.kind === 'text') label = nameOf(text);
+        else if (label && !formula) items.push({ id: `${prefix}${cell}`, column: `${prefix}${c}`, label, before: text });
       }
       if (shown.length > 0) lines.push(shown.join('\t'));
     }
   }
-
-  const single = pages.length === 1;
-  if (single) lines.shift();
 
   const find = async (id: string): Promise<Spot<CellEdit>> => {
     const m = /^(?:(\d+)!)?([A-Z]{1,3})([1-9]\d*)$/.exec(id.trim().toUpperCase());
@@ -88,5 +97,11 @@ export async function outlineSheets(bytes: Uint8Array): Promise<Outline<CellEdit
       },
     };
   };
-  return { layout: `${single ? ONE_SHEET : MANY_SHEETS}\n${CELLS}`, text: withinLimit(lines.join('\n')), find };
+  const similar = (changed: string[]) => {
+    const done = new Set(changed);
+    const key = (x: Item) => JSON.stringify([x.column, x.label, x.before]);
+    const wanted = new Set(items.filter((x) => done.has(x.id)).map(key));
+    return items.filter((x) => !done.has(x.id) && wanted.has(key(x))).map(({ id, label, before }) => ({ id, label, before }));
+  };
+  return { layout: `${single ? ONE_SHEET : MANY_SHEETS}\n${CELLS}`, text: withinLimit(lines.join('\n')), find, similar };
 }

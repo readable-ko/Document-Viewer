@@ -44,14 +44,14 @@ const sheets = await outlineSheets(quote);
 test('엑셀은 칸 주소와 값만 적고, 수식은 =, 숨긴 것은 뺀다', () => {
   assert.equal(sheets.text, [
     '[1] 견적',
-    'A1:품목\tB1:수량\tC1:단가\tD1:금액',
-    'A2:철판\tB2:3\tC2:1500\tD2=4500',
-    'A4:납기\tB4:2026-03-11',
-    'A5:비고⏎둘째 줄',
-    'A6:할인율\tB6:0.1',
-    'A7:합친 제목',
+    '1!A1:품목\t1!B1:수량\t1!C1:단가\t1!D1:금액',
+    '1!A2:철판\t1!B2:3\t1!C2:1500\t1!D2=4500',
+    '1!A4:납기\t1!B4:2026-03-11',
+    '1!A5:비고⏎둘째 줄',
+    '1!A6:할인율\t1!B6:0.1',
+    '1!A7:합친 제목',
     '[2] 둘째',
-    'A1:끝',
+    '2!A1:끝',
   ].join('\n'));
 });
 
@@ -80,6 +80,21 @@ test('엑셀 답은 사람이 칸에 적은 것과 같은 값이 되고 수식�
   const { bytes, recalculated } = await applyCellEdits(quote, checked.changes.map((c) => c.edit));
   assert.deepEqual(recalculated, [{ sheet: '견적', cell: 'D2' }]);
   assert.deepEqual(await readCellForEdit(bytes, { sheet: '견적', cell: 'C2' }), { editable: true, input: { kind: 'number', value: 2000 }, display: '2000', multiline: false });
+});
+
+test('이름과 값이 같은데 바꾸지 않은 칸을 알려 준다', async () => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('을지');
+  ws.addRows([
+    ['(1) 준비'], [' ① 플)제관공', 4, 241000], [' ② 비계공', 4, 241000],
+    ['(2) 제작'], [' ③ 플) 제관공', 8, 241000], ['1. 플)제관공', 4, 250000], ['플)제관공', 4, { formula: 'C2', result: 241000 }],
+  ]);
+  const outline = await outlineSheets(new Uint8Array(await wb.xlsx.writeBuffer()));
+  const checked = await checkAnswer(answer({ C2: '246000' }), outline);
+  // 다른 이름(비계공), 다른 값(250000), 수식 칸은 넣지 않는다
+  assert.deepEqual(checked.kind === 'changes' && checked.leftOut, [{ id: 'C5', label: '플)제관공', before: '241000' }]);
+  const all = await checkAnswer(answer({ C2: '246000', C5: '246000' }), outline);
+  assert.deepEqual(all.kind === 'changes' && all.leftOut, []);
 });
 
 test('합친 칸은 비어 있으면 왼쪽 위 칸에 넣고, 차 있으면 막는다', async () => {

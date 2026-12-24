@@ -29,6 +29,7 @@ function outlineParagraphs<Ref>(
   return {
     layout: LAYOUT,
     text: writeLines(paras),
+    similar: () => [],
     find: async (id) => {
       const listed = /^\d+$/.test(id.trim()) ? paras[Number(id)] : undefined;
       const para = listed && (await read(listed.at));

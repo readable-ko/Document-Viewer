@@ -1,6 +1,7 @@
 // AI 가 말한 대로 고치는지 잰다. 문제는 tools/ai-cases.ts 에 있다.
 // 사용: node tools/ai-eval.ts <답하는 쪽> [생각하는 정도] [번 수]
 //   haiku, luna, solar   진짜 AI. 키는 tools/ai-keys.ts 로 넣는다. 한 번에 몇십 원 안쪽이 든다
+//   ai-eval.ts luna low 3 노무비   말에 그 글자가 든 문제나 그 이름의 문서만 푼다
 //   정답, 오답           진짜 AI 없이 채점이 제대로 되는지 볼 때 쓴다. 돈이 들지 않는다
 // 결과는 .screen/ai/ 에도 남긴다.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -22,7 +23,7 @@ export type Reply = { text: string; inputTokens: number; outputTokens: number };
 export type Complete = (prompt: Prompt, task: AiCase) => Promise<Reply>;
 // 틀리게 바꿈이 가장 나쁘다. 못 바꿈은 사용자가 다시 말하면 된다
 export type Grade = '맞음' | '틀리게 바꿈' | '못 바꿈';
-export type Score = { task: AiCase; grade: Grade; got: string; reply: Reply; seconds: number };
+export type Score = { task: AiCase; grade: Grade; got: string; reply: Reply; seconds: number; warned: boolean }; // warned 는 앱이 "같은 값이 더 있다"고 알려 줄 답인지
 
 type Format<Edit> = {
   outline: (bytes: Uint8Array) => Promise<Outline<Edit>>;
@@ -37,15 +38,16 @@ async function grade<Edit>(format: Format<Edit>, bytes: Uint8Array, task: AiCase
   const checked = await checkAnswer(reply.text, outline);
   // 읽지 못한 답은 무엇이 왔는지 봐야 까닭을 안다
   const got = describe(checked) + (checked.kind === 'rejected' ? ` | 답: ${reply.text.slice(0, 200)}` : '');
+  const warned = checked.kind === 'changes' && checked.leftOut.length > 0;
   if (checked.kind !== 'changes') {
     // 막는 자리를 고치려던 답은 앱이 버린다. 되물어야 할 문제에서 맞은 것으로 치지 않는다
-    return { task, grade: task.expect === 'ask' && checked.kind === 'question' ? '맞음' : '못 바꿈', got, reply, seconds };
+    return { task, grade: task.expect === 'ask' && checked.kind === 'question' ? '맞음' : '못 바꿈', got, reply, seconds, warned };
   }
   const { expect } = task;
   const right = expect !== 'ask'
     && checked.changes.length === Object.keys(expect).length
     && checked.changes.every((c) => c.id in expect && [expect[c.id]].flat().includes(c.after));
-  if (!right) return { task, grade: '틀리게 바꿈', got, reply, seconds };
+  if (!right) return { task, grade: '틀리게 바꿈', got, reply, seconds, warned };
 
   // 고친 파일을 다시 열어 그 글자가 들어 있는지 본다
   const saved = await format.outline((await format.apply(bytes, checked.changes.map((c) => c.edit))).bytes);
@@ -53,13 +55,14 @@ async function grade<Edit>(format: Format<Edit>, bytes: Uint8Array, task: AiCase
     const spot = await saved.find(c.id);
     if (!spot.editable || spot.before !== c.after) throw new Error(`${task.say}: 저장한 파일에 ${c.id} 가 바뀌지 않았어요`);
   }
-  return { task, grade: '맞음', got, reply, seconds };
+  return { task, grade: '맞음', got, reply, seconds, warned };
 }
 
 function describe(checked: Checked<unknown>): string {
   if (checked.kind === 'question') return `되물음: ${checked.message}`;
   if (checked.kind === 'rejected') return `버림: ${checked.problems.join(', ')}`;
-  return checked.changes.map((c) => `${c.id} ${JSON.stringify(c.before)} → ${JSON.stringify(c.after)}`).join(', ');
+  const changes = checked.changes.map((c) => `${c.id} ${JSON.stringify(c.before)} → ${JSON.stringify(c.after)}`).join(', ');
+  return changes + (checked.leftOut.length > 0 ? ` | 앱이 찾은 빠진 칸: ${checked.leftOut.map((x) => x.id).join(', ')}` : '');
 }
 
 const AT_ONCE = 4;
@@ -89,14 +92,14 @@ export const FAKES: Record<string, Complete> = {
   정답: async (_, { expect }) => (expect === 'ask' ? reply({}, '어디를 바꿀까요?') : reply(firstOf(expect))),
   // 맞는 답에 말하지 않은 곳을 하나 더 바꾼다. 되물어야 할 때도 바꾼다
   오답: async (_, { doc, expect }) => {
-    const extra: Record<string, string> = { [{ quote: '1!A1', trap: '1!A1', works: 'A1', docx: '0', hwp: '0' }[doc]]: '엉뚱한 제목' };
+    const extra: Record<string, string> = { [{ quote: '1!A1', trap: '1!A1', works: 'A1', labor: '2!A1', docx: '0', hwp: '0' }[doc]]: '엉뚱한 제목' };
     return reply({ ...(expect === 'ask' ? {} : firstOf(expect)), ...extra });
   },
 };
 
-const usage = `사용: node tools/ai-eval.ts <${[...AI_NAMES, ...Object.keys(FAKES)].join(' | ')}> [${EFFORTS.join(' | ')}] [번 수]`;
+const usage = `사용: node tools/ai-eval.ts <${[...AI_NAMES, ...Object.keys(FAKES)].join(' | ')}> [${EFFORTS.join(' | ')}] [번 수] [고를 문제]`;
 
-async function main(name = '', effortArg = 'low', timesArg = '1'): Promise<void> {
+async function main(name = '', effortArg = 'low', timesArg = '1', only = ''): Promise<void> {
   const effort = EFFORTS.find((e) => e === effortArg);
   const times = Number(timesArg);
   if (!effort || !Number.isInteger(times) || times < 1 || times > 10) throw new Error(usage);
@@ -109,16 +112,19 @@ async function main(name = '', effortArg = 'low', timesArg = '1'): Promise<void>
   }
   if (!complete) throw new Error(usage);
 
+  const cases = CASES.filter((c) => c.doc === only || c.say.includes(only));
+  if (cases.length === 0) throw new Error(`"${only}" 에 맞는 문제가 없어요`);
+
   await initEngines();
   const scores: Score[] = [];
-  for (let i = 0; i < times; i++) scores.push(...(await runCases(complete)));
+  for (let i = 0; i < times; i++) scores.push(...(await runCases(complete, cases)));
   for (const { task, grade: g, got } of scores) console.log(`${g}  [${task.doc}] ${task.say}\n      ${got}`);
 
   const count = (g: Grade) => scores.filter((s) => s.grade === g).length;
   const sum = (key: 'inputTokens' | 'outputTokens') => scores.reduce((total, s) => total + s.reply[key], 0);
   const waits = scores.map((s) => s.seconds).sort((a, b) => a - b);
   const right = count('맞음');
-  console.log(`\n${name} ${effort}, ${scores.length}문제: 맞음 ${right}, 틀리게 바꿈 ${count('틀리게 바꿈')}, 못 바꿈 ${count('못 바꿈')}`);
+  console.log(`\n${name} ${effort}, ${scores.length}문제: 맞음 ${right}, 틀리게 바꿈 ${count('틀리게 바꿈')}(앱이 빠진 칸을 찾은 것 ${scores.filter((s) => s.grade === '틀리게 바꿈' && s.warned).length}), 못 바꿈 ${count('못 바꿈')}`);
   console.log(`한 문제 평균 토큰: 보냄 ${Math.round(sum('inputTokens') / scores.length)}, 받음 ${Math.round(sum('outputTokens') / scores.length)}`);
   console.log(`기다린 시간: 가운데 ${waits[waits.length >> 1].toFixed(1)}초, 가장 긴 것 ${waits[waits.length - 1].toFixed(1)}초`);
   if (isAiName(name)) {
@@ -127,7 +133,7 @@ async function main(name = '', effortArg = 'low', timesArg = '1'): Promise<void>
     const cost = (sum('inputTokens') * price.input + sum('outputTokens') * price.output) / 1e6;
     console.log(`든 값: $${cost.toFixed(4)}, 맞은 문제 1,000개에 $${right ? ((cost / right) * 1000).toFixed(2) : '-'}`);
     mkdirSync('.screen/ai', { recursive: true });
-    writeFileSync(`.screen/ai/${name}-${effort}.json`, JSON.stringify({ name, model: MODELS[name].model, effort, cost, scores }, null, 2));
+    writeFileSync(`.screen/ai/${name}-${effort}${only && `-${only}`}.json`, JSON.stringify({ name, model: MODELS[name].model, effort, cost, scores }, null, 2));
   }
 }
 
