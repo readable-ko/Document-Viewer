@@ -1,13 +1,15 @@
 // 시험 문서는 모두 합성 문서다. AI 는 부르지 않고, AI 가 했을 법한 답을 넣어 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { HwpDocument } from '@rhwp/core';
 import ExcelJS from 'exceljs';
 import { CASES } from '../../tools/ai-cases.ts';
 import { FAKES, runCases } from '../../tools/ai-eval.ts';
 import { initEngines } from '../../tools/init-engines.ts';
 import { testdata } from '../../tools/make-test-docs.ts';
 import { applyDocxEdits, readParagraph } from '../engines/docx-edit.ts';
-import { applyHwpEdits, listHwpParagraphs, readHwpParagraph } from '../engines/hwp-edit.ts';
+import { applyHwpEdits, hitParagraph, listHwpParagraphs, readHwpParagraph, type HwpParaRef } from '../engines/hwp-edit.ts';
+import type { ParaForEdit } from '../engines/para-edit.ts';
 import { applyCellEdits, readCellForEdit } from '../engines/sheet/edit.ts';
 import { checkAnswer, writePrompt } from './answer.ts';
 import { outlineDocx, outlineHwp } from './para-outline.ts';
@@ -105,6 +107,40 @@ test('한글에 넣은 글자가 그 자리에만 들어간다', async () => {
   const after = listHwpParagraphs(applyHwpEdits(form, checked.changes.map((c) => c.edit)).bytes);
   const expected = listHwpParagraphs(form)?.map((p, i) => ({ ...p, text: { 3: '홍길동', 7: '위와 같이 신청합니다. 끝.' }[i] ?? p.text }));
   assert.deepEqual(after, expected);
+});
+
+// 쪽을 촘촘히 눌러서 닿는 문단을 모두 모은다
+function tapEverywhere(bytes: Uint8Array): { at: HwpParaRef; para: ParaForEdit }[] {
+  const doc = new HwpDocument(bytes);
+  const found = new Map<string, { at: HwpParaRef; para: ParaForEdit }>();
+  const seen = new Set<string>();
+  for (let page = 0; page < doc.pageCount(); page++) {
+    const { width, height } = JSON.parse(doc.getPageInfo(page)) as { width: number; height: number };
+    for (let y = 4; y < height; y += 8) {
+      for (let x = 4; x < width; x += 16) {
+        const { sectionIndex, paragraphIndex, parentParaIndex, cellPath } = JSON.parse(doc.hitTest(page, x, y)) as Record<string, unknown>;
+        const key = JSON.stringify([sectionIndex, paragraphIndex, parentParaIndex, cellPath]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const hit = hitParagraph(bytes, page, x, y);
+        if (hit) found.set(JSON.stringify(hit.at), hit);
+      }
+    }
+  }
+  doc.free();
+  return [...found.values()];
+}
+
+test('한글을 눌러서 닿는 문단은 모두 같은 자리로 뽑힌다', () => {
+  const form = testdata('hwp-form.hwp');
+  const listed = new Map((listHwpParagraphs(form) ?? []).map((p) => [JSON.stringify(p.at), p]));
+  const taps = tapEverywhere(form);
+  assert.equal(taps.length, listed.size);
+  for (const { at, para } of taps) {
+    const p = listed.get(JSON.stringify(at));
+    assert.ok(p, JSON.stringify(at));
+    assert.deepEqual(para, p.editable ? { editable: true, text: p.text } : { editable: false, reason: 'object' });
+  }
 });
 
 test('한글에서 뽑은 문단은 눌러서 고칠 때 읽는 것과 같다', () => {
