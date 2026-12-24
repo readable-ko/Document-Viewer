@@ -117,7 +117,10 @@ export function makePdf(): Uint8Array {
   return new TextEncoder().encode(body);
 }
 
-// 글상자 하나씩 든 슬라이드 두 장
+// 글상자 하나씩 든 슬라이드 세 장. 배경 글(MASTER_TEXT)과 선은 슬라이드 마스터에 있고, 셋째 장은 배경을 숨긴다.
+// 마스터의 제목 자리 안내(MASTER_PROMPT)는 어느 슬라이드에도 나오면 안 된다
+export const MASTER_TEXT = '시험 회사 배경 글';
+export const MASTER_PROMPT = '마스터 제목 편집';
 export async function makePptx(): Promise<Uint8Array> {
   const zip = new JSZip();
   const xml = (path: string, body: string) => zip.file(path, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${body}`);
@@ -127,13 +130,17 @@ export async function makePptx(): Promise<Uint8Array> {
     xml(path, `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([id, kind, target]) => `<Relationship Id="${id}" Type="${type}/${kind}" Target="${target}"/>`).join('')}</Relationships>`);
   const group = '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
   const part = 'application/vnd.openxmlformats-officedocument';
+  const textBox = (y: number, size: number, text: string, nvPr = '<p:nvPr/>') =>
+    `<p:sp><p:nvSpPr><p:cNvPr id="2" name="글"/><p:cNvSpPr txBox="1"/>${nvPr}</p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="${y}"/><a:ext cx="7315200" cy="1371600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ko-KR" sz="${size}"/><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const line = '<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="4" name="선"/><p:cNvCxnSpPr/><p:nvPr userDrawn="1"/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="914400" y="4572000"/><a:ext cx="7315200" cy="0"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="38100"><a:solidFill><a:srgbClr val="2563EB"/></a:solidFill></a:ln></p:spPr></p:cxnSp>';
+  const prompt = textBox(228600, 2000, MASTER_PROMPT, '<p:nvPr userDrawn="1"><p:ph type="title"/></p:nvPr>');
 
-  xml('[Content_Types].xml', `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="${part}.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="${part}.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="${part}.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="${part}.theme+xml"/>${[1, 2].map((n) => `<Override PartName="/ppt/slides/slide${n}.xml" ContentType="${part}.presentationml.slide+xml"/>`).join('')}</Types>`);
+  xml('[Content_Types].xml', `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="${part}.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="${part}.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="${part}.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="${part}.theme+xml"/>${[1, 2, 3].map((n) => `<Override PartName="/ppt/slides/slide${n}.xml" ContentType="${part}.presentationml.slide+xml"/>`).join('')}</Types>`);
   rels('_rels/.rels', [['rId1', 'officeDocument', 'ppt/presentation.xml']]);
-  // defaultTextStyle 이 없으면 pptx-preview 가 오류를 내고 슬라이드 마스터의 도형을 그리지 않는다. 아직 고치지 않은 앱의 문제다
-  xml('ppt/presentation.xml', `<p:presentation ${ns}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:defaultTextStyle></p:presentation>`);
-  rels('ppt/_rels/presentation.xml.rels', [['rId1', 'slideMaster', 'slideMasters/slideMaster1.xml'], ['rId2', 'slide', 'slides/slide1.xml'], ['rId3', 'slide', 'slides/slide2.xml'], ['rId4', 'theme', 'theme/theme1.xml']]);
-  xml('ppt/slideMasters/slideMaster1.xml', `<p:sldMaster ${ns}><p:cSld><p:spTree>${group}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>`);
+  // defaultTextStyle 을 일부러 넣지 않는다. 앱이 채우지 않으면 pptx-preview 가 마스터의 도형을 그리지 않는다
+  xml('ppt/presentation.xml', `<p:presentation ${ns}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId3"/><p:sldId id="258" r:id="rId5"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`);
+  rels('ppt/_rels/presentation.xml.rels', [['rId1', 'slideMaster', 'slideMasters/slideMaster1.xml'], ['rId2', 'slide', 'slides/slide1.xml'], ['rId3', 'slide', 'slides/slide2.xml'], ['rId4', 'theme', 'theme/theme1.xml'], ['rId5', 'slide', 'slides/slide3.xml']]);
+  xml('ppt/slideMasters/slideMaster1.xml', `<p:sldMaster ${ns}><p:cSld><p:spTree>${group}${prompt}${textBox(5029200, 2000, MASTER_TEXT)}${line}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>`);
   rels('ppt/slideMasters/_rels/slideMaster1.xml.rels', [['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml'], ['rId2', 'theme', '../theme/theme1.xml']]);
   xml('ppt/slideLayouts/slideLayout1.xml', `<p:sldLayout ${ns} type="blank"><p:cSld name="빈 화면"><p:spTree>${group}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`);
   rels('ppt/slideLayouts/_rels/slideLayout1.xml.rels', [['rId1', 'slideMaster', '../slideMasters/slideMaster1.xml']]);
@@ -142,8 +149,8 @@ export async function makePptx(): Promise<Uint8Array> {
   const three = (s: string) => s.repeat(3);
   const fill = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>';
   xml('ppt/theme/theme1.xml', `<a:theme ${ns} name="시험"><a:themeElements><a:clrScheme name="시험">${color('dk1', '000000')}${color('lt1', 'FFFFFF')}${color('dk2', '1F2937')}${color('lt2', 'E5E7EB')}${[1, 2, 3, 4, 5, 6].map((n) => color(`accent${n}`, '2563EB')).join('')}${color('hlink', '2563EB')}${color('folHlink', '7C3AED')}</a:clrScheme><a:fontScheme name="시험"><a:majorFont>${font}</a:majorFont><a:minorFont>${font}</a:minorFont></a:fontScheme><a:fmtScheme name="시험"><a:fillStyleLst>${three(fill)}</a:fillStyleLst><a:lnStyleLst>${three(`<a:ln w="9525">${fill}</a:ln>`)}</a:lnStyleLst><a:effectStyleLst>${three('<a:effectStyle><a:effectLst/></a:effectStyle>')}</a:effectStyleLst><a:bgFillStyleLst>${three(fill)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`);
-  for (const n of [1, 2]) {
-    xml(`ppt/slides/slide${n}.xml`, `<p:sld ${ns}><p:cSld><p:spTree>${group}<p:sp><p:nvSpPr><p:cNvPr id="2" name="글"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="7315200" cy="1371600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ko-KR" sz="4000"/><a:t>시험 슬라이드 ${n}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`);
+  for (const n of [1, 2, 3]) {
+    xml(`ppt/slides/slide${n}.xml`, `<p:sld ${ns}${n === 3 ? ' showMasterSp="0"' : ''}><p:cSld><p:spTree>${group}${textBox(914400, 4000, `시험 슬라이드 ${n}`)}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`);
     rels(`ppt/slides/_rels/slide${n}.xml.rels`, [['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']]);
   }
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });

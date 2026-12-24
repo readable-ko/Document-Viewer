@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { init } from 'pptx-preview';
 import { replaceMetafileImages } from './metafile';
-import { fillChartTitle, oleToPictures } from './pptx-xml';
+import { fillChartTitle, fillDefaultTextStyle, markBackgroundShapes, oleToPictures } from './pptx-xml';
 import type { Renderer } from './types';
 
 const EMU_PER_PX = 9525; // 914400 EMU = 1인치 = 96px
@@ -26,10 +26,24 @@ async function fixedCopy(bytes: Uint8Array, zip: JSZip): Promise<ArrayBuffer> {
       changed = true;
     }
   };
+  await fix(/^ppt\/presentation\.xml$/, fillDefaultTextStyle);
+  await fix(/^ppt\/slide(Master|Layout)s\/[^/]+\.xml$/, markBackgroundShapes);
   await fix(/^ppt\/slides\/slide\d+\.xml$/, oleToPictures);
   await fix(/^ppt\/charts\/chart\d*\.xml$/, fillChartTitle);
   return changed ? zip.generateAsync({ type: 'arraybuffer' }) : bytes.slice().buffer;
 }
+
+// "배경 그래픽 숨기기"를 켠 슬라이드에서 마스터의 도형을 지운다. pptx-preview 는 이 설정을 보지 않는다.
+// 슬라이드에서 켜면 레이아웃과 마스터가, 레이아웃에서 켜면 마스터만 숨는다
+function hideBackground(page: HTMLElement, slide: { source: unknown; slideLayout: { source: unknown } }): void {
+  const hides = (source: unknown, root: string) => ['0', 'false'].includes(String(get(source, [root, 'attrs', 'showMasterSp'])));
+  const bySlide = hides(slide.source, 'p:sld');
+  if (bySlide) page.querySelector('.slide-layout-wrapper')?.remove();
+  if (bySlide || hides(slide.slideLayout.source, 'p:sldLayout')) page.querySelector('.slide-master-wrapper')?.remove();
+}
+
+const get = (value: unknown, path: string[]): unknown =>
+  path.reduce<unknown>((v, key) => (typeof v === 'object' && v !== null ? Reflect.get(v, key) : undefined), value);
 
 export const pptxRenderer: Renderer = {
   id: 'pptx-preview',
@@ -41,6 +55,7 @@ export const pptxRenderer: Renderer = {
     const previewer = init(container, { ...size, mode: 'list' });
     await previewer.preview(await fixedCopy(bytes, zip));
     const pages = [...container.querySelectorAll<HTMLElement>('.pptx-preview-slide-wrapper')];
+    pages.forEach((page, i) => hideBackground(page, previewer.pptx.slides[i]));
     const meta = await replaceMetafileImages(container, 'stretch');
     // pptx-preview는 그림 틀(overflow:hidden 상자) 안에 그림을 놓는다. 메타파일은 그 틀을 채운다.
     for (const img of meta.converted) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fillChartTitle, oleToPictures } from './pptx-xml.ts';
+import { fillChartTitle, fillDefaultTextStyle, markBackgroundShapes, oleToPictures } from './pptx-xml.ts';
 
 const pic = '<p:pic><p:blipFill><a:blip r:embed="rId3"/></p:blipFill></p:pic>';
 const frame = (uri: string, inner: string) =>
@@ -34,4 +34,24 @@ test('적어 둔 차트 제목은 그대로 두고, 제목을 지운 차트에�
   const written = chart('<c:tx><c:rich><a:p><a:r><a:t>월별 매출</a:t></a:r></a:p></c:rich></c:tx>', '매출');
   assert.equal(fillChartTitle(written), written);
   assert.equal(titleOf('<c:chart><c:autoTitleDeleted val="1"/></c:chart>'), '\u200B');
+});
+
+test('기본 글자 설정이 없는 발표 자료에만 PowerPoint 의 기본값을 넣는다', () => {
+  const filled = fillDefaultTextStyle('<p:presentation><p:sldSz cx="1" cy="1"/></p:presentation>');
+  assert.match(filled, /<p:sldSz[^>]*\/><p:defaultTextStyle><a:lvl1pPr algn="l"><a:defRPr sz="1800"\/><\/a:lvl1pPr>.*<\/p:defaultTextStyle><\/p:presentation>$/);
+  assert.equal(fillDefaultTextStyle(filled), filled);
+});
+
+test('마스터에 직접 그린 도형에만 그리라는 표시를 단다', () => {
+  assert.equal(markBackgroundShapes('<p:nvPr/>'), '<p:nvPr userDrawn="1"/>');
+  assert.equal(markBackgroundShapes('<p:nvPr userDrawn="1"/>'), '<p:nvPr userDrawn="1"/>');
+  assert.equal(markBackgroundShapes('<p:nvPr isPhoto="1"><p:extLst/></p:nvPr>'), '<p:nvPr userDrawn="1" isPhoto="1"><p:extLst/></p:nvPr>');
+  assert.equal(markBackgroundShapes('<p:nvPr userDrawn="1"><p:ph type="title"/></p:nvPr><p:nvPr/>'),
+    '<p:nvPr><p:ph type="title"/></p:nvPr><p:nvPr userDrawn="1"/>');
+});
+
+test('마스터의 선은 보통 도형으로 바꾼다', () => {
+  assert.equal(
+    markBackgroundShapes('<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="3" name="선"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr/></p:cxnSp>'),
+    '<p:sp><p:nvSpPr><p:cNvPr id="3" name="선"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr><p:spPr/></p:sp>');
 });

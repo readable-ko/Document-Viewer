@@ -30,3 +30,27 @@ export function fillChartTitle(chartXml: string): string {
     return `${open}${titleText(title)}${rest}${close}`;
   });
 }
+
+// 기본 글자 설정이 없는 파일이면 pptx-preview 가 슬라이드 마스터를 읽다가 멈춰, 마스터에 넣은 배경 글과 로고가 빠진다.
+// 정렬이 없는 글은 가운데로 그리므로, 단계마다 PowerPoint 의 기본값인 왼쪽 정렬과 18포인트를 넣는다
+const DEFAULT_TEXT_STYLE = Array.from({ length: 9 }, (_, i) =>
+  `<a:lvl${i + 1}pPr algn="l"><a:defRPr sz="1800"/></a:lvl${i + 1}pPr>`).join('');
+
+export function fillDefaultTextStyle(presentationXml: string): string {
+  if (presentationXml.includes('<p:defaultTextStyle')) return presentationXml;
+  return presentationXml.replace('</p:presentation>', `<p:defaultTextStyle>${DEFAULT_TEXT_STYLE}</p:defaultTextStyle></p:presentation>`);
+}
+
+// 마스터와 레이아웃에 직접 그린 도형은 모든 슬라이드에 나온다. pptx-preview 는 그중 userDrawn="1" 이 적힌 도형만 그리는데,
+// PowerPoint 는 이 표시와 상관없이 자리 표시자(p:ph)가 아닌 도형을 모두 그린다. 그래서 표시를 그 기준으로 다시 단다.
+// 선(p:cxnSp)은 표시가 있어도 읽지 못하므로 같은 모양의 보통 도형으로 바꾼다
+export function markBackgroundShapes(masterXml: string): string {
+  return masterXml
+    .replace(/<(\/?)p:cxnSp>/g, '<$1p:sp>')
+    .replace(/<(\/?)p:nvCxnSpPr>/g, '<$1p:nvSpPr>')
+    .replace(/<(\/?)p:cNvCxnSpPr\b/g, '<$1p:cNvSpPr')
+    .replace(/<p:nvPr\b([^>]*?)(\/>|>[\s\S]*?<\/p:nvPr>)/g, (_, attrs: string, rest: string) => {
+      const others = attrs.replace(/\s+userDrawn="[^"]*"/, '');
+      return `<p:nvPr${rest.includes('<p:ph') ? '' : ' userDrawn="1"'}${others}${rest}`;
+    });
+}

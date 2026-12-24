@@ -1,5 +1,5 @@
 import {
-  LONG_REMARK, LONG_TITLE, makeBigWorkbook, makePdf, makePptx, makeWorkbook, makeXls, testdata,
+  LONG_REMARK, LONG_TITLE, MASTER_PROMPT, MASTER_TEXT, makeBigWorkbook, makePdf, makePptx, makeWorkbook, makeXls, testdata,
 } from '../../tools/make-test-docs.ts';
 import { button, cell, expect, openFile, pickFile, test } from './app.ts';
 
@@ -31,7 +31,16 @@ test.describe('형식마다 열린다', () => {
   test('PPT', async ({ page }) => {
     await openFile(page, 'tmp.pptx', await makePptx());
     await expect(page.getByText('시험 슬라이드 1')).toBeVisible();
-    await expect(button(page, '1 / 2장, 바로 가기')).toBeVisible();
+    await expect(button(page, '1 / 3장, 바로 가기')).toBeVisible();
+    // 슬라이드 마스터의 배경 글과 선은 배경을 숨긴 셋째 장에만 없고, 제목 자리 안내는 어디에도 없다
+    const slides = page.locator('.pptx-preview-slide-wrapper');
+    await expect(slides).toHaveCount(3);
+    for (const [i, count] of [1, 1, 0].entries()) {
+      await expect(slides.nth(i).getByText(MASTER_TEXT)).toHaveCount(count);
+      await expect(slides.nth(i).locator('.slide-master-wrapper svg [stroke="rgba(37,99,235,1)"]')).toHaveCount(count);
+    }
+    await expect(page.getByText(MASTER_PROMPT)).toHaveCount(0);
+    await expect(page.getByText('시험 슬라이드 1')).toHaveCSS('text-align', 'left');
   });
 
   test('PDF', async ({ page }) => {
