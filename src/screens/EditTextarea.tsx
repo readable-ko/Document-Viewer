@@ -6,10 +6,11 @@ const LONG_TEXT = 60;
 
 // 칸과 문단을 고치는 입력칸. 글만큼 커지다가 화면이 모자라면 입력칸 안에서 스크롤한다.
 // Enter 는 multiline 이면 줄을 바꾸고, 아니면 다 고친 것으로 보고 onSubmit 을 부른다
-export function EditTextarea({ label, value, multiline, onChange, onSubmit }: {
+export function EditTextarea({ label, value, multiline, focus = true, onChange, onSubmit }: {
   label: string;
   value: string;
   multiline: boolean;
+  focus?: boolean; // false 면 창을 열 때 자판을 띄우지 않는다
   onChange: (text: string) => void;
   onSubmit: (text: string) => void;
 }) {
@@ -24,7 +25,7 @@ export function EditTextarea({ label, value, multiline, onChange, onSubmit }: {
     <textarea
       ref={ref}
       // 처음 열 때의 글 길이로 정해진다. 치는 동안 길어져도 바뀌지 않는다
-      autoFocus={value.length <= LONG_TEXT}
+      autoFocus={focus && value.length <= LONG_TEXT}
       aria-label={label}
       enterKeyHint={multiline ? 'enter' : 'done'}
       rows={1}

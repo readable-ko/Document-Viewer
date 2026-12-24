@@ -1,4 +1,7 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
+import { checkAnswer, writePrompt, type AiChange } from '../ai/answer.ts';
+import type { Outline } from '../ai/outline.ts';
+import { AiKeyError, askAi, localToday } from './ai';
 import { sendName } from './copy-name';
 import { shareDocument } from './incoming';
 import { useDocStore, type OpenDoc } from './store';
@@ -15,12 +18,17 @@ export type EditSpec<Place, Target, Edit, Result extends EditResult> = {
   mime: string; // 사본을 보낼 때의 형식
   read: (bytes: Uint8Array, place: Place) => Promise<Target | null>; // 고칠 곳이 없으면 null
   apply: (original: Uint8Array, edits: Edit[]) => Promise<Result>; // 원본에 edits 전체를 다시 적용(멱등)
+  outline: (bytes: Uint8Array) => Promise<Outline<Edit>>; // AI 에게 보낼 글
 };
 
-export type EditMode<Target> =
+// AI 흐름은 ask(부탁 적기) -> asking(답 기다리기) -> review(바뀔 곳 확인) 다. 확인을 받기 전에는 문서가 바뀌지 않는다
+export type EditMode<Target, Edit = unknown> =
   | { kind: 'off' } // 보기만
   | { kind: 'pick' } // 바꿀 곳 고르기
   | { kind: 'target'; target: Target } // 고른 곳 하나를 고치는 창
+  | { kind: 'ask'; request: string; message: string | null; needsKey: boolean } // message 는 AI 가 되물은 말이나 오류
+  | { kind: 'asking'; request: string }
+  | { kind: 'review'; request: string; changes: AiChange<Edit>[]; leftOut: AiChange<Edit>[] }
   | { kind: 'working'; message: string } // 계산이나 저장 중. 다른 버튼은 막는다
   | { kind: 'leave'; back: 'off' | 'pick' }; // 나가기 확인 창. back 은 "계속 고치기"로 돌아갈 모드
 
@@ -33,41 +41,45 @@ type Session = {
 // 형식과 상관없이 뷰어, 아래 띠, 나가기 창, 뒤로 버튼이 쓰는 부분
 export type EditCore = {
   session: Session | null;
-  edits: readonly unknown[];
-  result: EditResult | null; // edits 가 있을 때 마지막 결과
-  savedEdits: readonly unknown[]; // 마지막으로 저장해서 보낸 때의 edits
+  steps: readonly unknown[]; // 고친 순서. 한 번에 바꾼 것이 한 묶음이고, 되돌리기는 묶음 하나를 되돌린다
+  result: EditResult | null; // steps 가 있을 때 마지막 결과
+  savedSteps: readonly unknown[]; // 마지막으로 저장해서 보낸 때의 steps
   mode: EditMode<unknown>;
   notice: string | null; // 아래 띠에 보여 줄 안내나 오류
   begin: (doc: OpenDoc) => void;
   end: () => void;
   toggle: () => void;
+  close: () => void; // 고치는 창이나 부탁하는 창을 닫는다
   undo: () => Promise<void>;
   saveAndShare: () => Promise<void>;
+  openAsk: () => void;
+  sendAsk: (request: string) => Promise<void>;
+  backToAsk: () => void; // 기다리기를 그만두거나, 바뀔 곳을 보고 다시 말하기
+  acceptReview: (withLeftOut: boolean) => Promise<void>;
   requestLeave: () => void;
   stay: () => void;
   leave: () => void;
 };
 
-export type EditState<Place, Target, Edit, Result extends EditResult> = Omit<EditCore, 'edits' | 'result' | 'savedEdits' | 'mode'> & {
-  edits: Edit[];
+export type EditState<Place, Target, Edit, Result extends EditResult> = Omit<EditCore, 'steps' | 'result' | 'savedSteps' | 'mode'> & {
+  steps: Edit[][];
   result: Result | null;
-  savedEdits: Edit[];
-  mode: EditMode<Target>;
+  savedSteps: Edit[][];
+  mode: EditMode<Target, Edit>;
   open: (place: Place) => Promise<void>;
-  close: () => void;
   apply: (edit: Edit) => Promise<void>;
 };
 
-export const hasUnsavedEdits = (s: Pick<EditCore, 'edits' | 'savedEdits'>) =>
-  s.edits.length > 0 && s.edits !== s.savedEdits;
+export const hasUnsavedEdits = (s: Pick<EditCore, 'steps' | 'savedSteps'>) =>
+  s.steps.length > 0 && s.steps !== s.savedSteps;
 
 // 화면에 그릴 바이트. 고친 것이 있으면 마지막 결과다
 export const currentBytes = (s: Pick<EditCore, 'session' | 'result'>) => s.result?.bytes ?? s.session?.original;
 
 // 고치다 만 내용은 바꿀 때마다 최근 문서에 보관한다. 다른 문서가 열리거나 앱이 꺼져도 다시 열면 이어진다.
 // 계산하는 동안 다른 문서로 바뀌었을 수 있어서 지금 상태가 아니라 넘겨받은 session 에 보관한다
-const keepDraft = (session: Session, edits: readonly unknown[]) =>
-  session.keepCopy ? useDocStore.getState().keepDraft(session.docId, edits.length > 0 ? edits : null) : Promise.resolve();
+const keepDraft = (session: Session, steps: readonly unknown[]) =>
+  session.keepCopy ? useDocStore.getState().keepDraft(session.docId, steps.length > 0 ? steps : null) : Promise.resolve();
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -75,8 +87,8 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
   spec: EditSpec<Place, Target, Edit, Result>,
 ): UseBoundStore<StoreApi<EditState<Place, Target, Edit, Result>>> {
   type State = EditState<Place, Target, Edit, Result>;
-  const idle: Pick<State, 'session' | 'edits' | 'result' | 'savedEdits' | 'mode' | 'notice'> = {
-    session: null, edits: [], result: null, savedEdits: [], mode: { kind: 'off' }, notice: null,
+  const idle: Pick<State, 'session' | 'steps' | 'result' | 'savedSteps' | 'mode' | 'notice'> = {
+    session: null, steps: [], result: null, savedSteps: [], mode: { kind: 'off' }, notice: null,
   };
 
   return create<State>()((setState, getState) => {
@@ -94,6 +106,13 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
       if (getState().session === session) setState(next);
     }
 
+    const addStep = (step: Edit[]) => run('바꾸는 중…', async (session) => {
+      const steps = [...getState().steps, step];
+      const result = await spec.apply(session.original, steps.flat());
+      await keepDraft(session, steps);
+      return { steps, result };
+    });
+
     return {
       ...idle,
 
@@ -104,11 +123,13 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
           session: { docId: doc.id, original: doc.bytes, keepCopy: doc.source !== 'sample' },
         });
         // 같은 형식의 같은 원본에서 이 스토어가 보관한 목록이다
-        const edits = doc.draft as Edit[] | undefined;
-        if (!edits) return;
+        // 1.7 앞 버전은 묶지 않고 하나씩 보관했다
+        const draft = doc.draft as (Edit | Edit[])[] | undefined;
+        if (!draft) return;
+        const steps = draft.map((step) => (Array.isArray(step) ? step : [step]));
         void run('고치던 내용을 불러오는 중…', async (session) => {
           try {
-            return { edits, result: await spec.apply(session.original, edits), notice: '지난번에 고치던 내용을 이어서 열었어요' };
+            return { steps, result: await spec.apply(session.original, steps.flat()), notice: '지난번에 고치던 내용을 이어서 열었어요' };
           } catch (e) {
             return { notice: `고치던 내용을 불러오지 못했어요: ${message(e)}` };
           }
@@ -141,33 +162,27 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
       },
 
       close() {
-        if (getState().mode.kind === 'target') setState({ mode: { kind: 'pick' } });
+        const { kind } = getState().mode;
+        if (kind === 'target' || kind === 'ask') setState({ mode: { kind: 'pick' } });
       },
 
       async apply(edit) {
-        const { mode, edits } = getState();
-        if (mode.kind !== 'target') return;
-        const next = [...edits, edit];
-        await run('바꾸는 중…', async (session) => {
-          const result = await spec.apply(session.original, next);
-          await keepDraft(session, next);
-          return { edits: next, result };
-        });
+        if (getState().mode.kind === 'target') await addStep([edit]);
       },
 
       async undo() {
-        const { edits } = getState();
-        if (edits.length === 0) return;
-        const next = edits.slice(0, -1);
+        const { steps } = getState();
+        if (steps.length === 0) return;
+        const next = steps.slice(0, -1);
         await run('되돌리는 중…', async (session) => {
-          const result = next.length ? await spec.apply(session.original, next) : null;
+          const result = next.length ? await spec.apply(session.original, next.flat()) : null;
           await keepDraft(session, next);
-          return { edits: next, result };
+          return { steps: next, result };
         });
       },
 
       async saveAndShare() {
-        const { result, edits } = getState();
+        const { result, steps } = getState();
         const doc = useDocStore.getState().doc;
         if (!result || !doc) return;
         await run('저장하는 중…', async (session) => {
@@ -175,16 +190,60 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
           if (session.keepCopy) await useDocStore.getState().addRecentCopy({ name, bytes: result.bytes, renamed: doc.renamed });
           await shareDocument(name, result.bytes, spec.mime);
           await keepDraft(session, []);
-          return { savedEdits: edits, notice: `저장했어요: ${name}` };
+          return { savedSteps: steps, notice: `저장했어요: ${name}` };
         });
+      },
+
+      openAsk() {
+        if (getState().mode.kind === 'pick') setState({ mode: { kind: 'ask', request: '', message: null, needsKey: false }, notice: null });
+      },
+
+      async sendAsk(request) {
+        const s = getState();
+        const bytes = currentBytes(s);
+        if (s.mode.kind !== 'ask' || !bytes || !request.trim()) return;
+        const asking: State['mode'] = { kind: 'asking', request };
+        setState({ mode: asking });
+        let next: State['mode'];
+        try {
+          const outline = await spec.outline(bytes);
+          const checked = await checkAnswer(await askAi(writePrompt(outline, request, localToday())), outline);
+          if (checked.kind === 'changes') next = { ...checked, kind: 'review', request };
+          else {
+            const message = checked.kind === 'question' ? checked.message
+              : `AI의 답을 쓸 수 없어서 바꾸지 않았어요. ${[...new Set(checked.problems.map((p) => p.reason))].join(', ')}.`;
+            next = { kind: 'ask', request, message, needsKey: false };
+          }
+        } catch (e) {
+          next = { kind: 'ask', request, message: message(e), needsKey: e instanceof AiKeyError };
+        }
+        // 그사이 그만두었거나 문서를 닫았으면 답을 버린다
+        if (getState().mode === asking) setState({ mode: next });
+      },
+
+      backToAsk() {
+        const { mode } = getState();
+        if (mode.kind === 'asking' || mode.kind === 'review') {
+          setState({ mode: { kind: 'ask', request: mode.request, message: null, needsKey: false } });
+        }
+      },
+
+      async acceptReview(withLeftOut) {
+        const { mode } = getState();
+        if (mode.kind !== 'review') return;
+        await addStep([...mode.changes, ...(withLeftOut ? mode.leftOut : [])].map((c) => c.edit));
       },
 
       requestLeave() {
         const s = getState();
         if (s.mode.kind === 'working' || s.mode.kind === 'leave') return;
         // 고치는 창이 열려 있으면 창만 닫는다
-        if (s.mode.kind === 'target') {
+        if (s.mode.kind === 'target' || s.mode.kind === 'ask') {
           setState({ mode: { kind: 'pick' } });
+          return;
+        }
+        if (s.mode.kind === 'asking' || s.mode.kind === 'review') {
+          getState().backToAsk();
           return;
         }
         if (hasUnsavedEdits(s)) setState({ mode: { kind: 'leave', back: s.mode.kind } });
@@ -197,8 +256,8 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
       },
 
       leave() {
-        const { session, edits } = getState();
-        if (session && edits.length > 0) void keepDraft(session, []);
+        const { session, steps } = getState();
+        if (session && steps.length > 0) void keepDraft(session, []);
         setState({ mode: { kind: 'off' } });
         useDocStore.getState().closeDocument();
       },

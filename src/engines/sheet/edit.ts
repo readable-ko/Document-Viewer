@@ -88,14 +88,32 @@ function toXmlInput(input: CellInput): XmlValue | null {
   return input;
 }
 
-export async function readCellForEdit(bytes: Uint8Array, at: CellAddress): Promise<CellForEdit> {
+export const readCellForEdit = async (bytes: Uint8Array, at: CellAddress): Promise<CellForEdit> => (await (await openCells(bytes))(at)).cell;
+
+// 칸과, 그 칸에 값을 넣으면 보일 모양("241,000")을 주는 함수
+export type OpenedCell = { cell: CellForEdit; show: (input: CellInput) => string };
+
+// 한 번 열어 여러 칸을 읽는다. AI 가 고친 칸들을 확인할 때 칸마다 파일을 다시 열지 않게 한다
+export async function openCells(bytes: Uint8Array): Promise<(at: CellAddress) => Promise<OpenedCell>> {
   const book = await openBook(bytes);
-  const path = book.sheetPaths.get(at.sheet.toLowerCase());
-  if (!path) return { editable: false, reason: 'missing-sheet' };
-  const cell = readCell(parseSheet(await readPart(book.zip, path)), at.cell);
+  const sheets = new Map<string, SheetXml>();
+  return async (at) => {
+    const path = book.sheetPaths.get(at.sheet.toLowerCase());
+    if (!path) return { cell: { editable: false, reason: 'missing-sheet' }, show: () => '' };
+    const sheet = sheets.get(path) ?? parseSheet(await readPart(book.zip, path));
+    sheets.set(path, sheet);
+    const saved = readCell(sheet, at.cell);
+    const format = await numberFormat(book, saved.style);
+    return {
+      cell: await toCellForEdit(bytes, book, at, saved, format),
+      show: (input) => (input.kind === 'number' ? formatNumber(format, input.value, usesDate1904(book)) : input.kind === 'text' ? input.value : ''),
+    };
+  };
+}
+
+async function toCellForEdit(bytes: Uint8Array, book: Book, at: CellAddress, cell: CellRead, format: NumberFormat): Promise<CellForEdit> {
   if (cell.formula) return { editable: false, reason: 'formula', formula: formulaText(bytes, at) };
   const v = cell.value;
-  const format = await numberFormat(book, cell.style);
   const date1904 = usesDate1904(book);
   const date = isDateOnly(format) ? { date: { date1904 } } : {};
   if (!v) return { editable: true, input: { kind: 'empty' }, display: '', multiline: await wrapsText(book, cell.style), ...date };

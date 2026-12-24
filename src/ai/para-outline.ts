@@ -21,6 +21,14 @@ function writeLines<Ref>(paras: ListedPara<Ref>[]): string {
   return withinLimit(lines.join('\n'));
 }
 
+// 표 칸이면 같은 줄에서 바로 앞에 글이 든 칸("성명")
+function rowName<Ref>(paras: ListedPara<Ref>[], id: number): string {
+  const here = paras[id].cell;
+  if (!here) return '';
+  for (let i = id - 1; paras[i]?.cell?.row === here.row; i--) if (paras[i].cell?.col !== here.col && paras[i].text) return paras[i].text;
+  return '';
+}
+
 function outlineParagraphs<Ref>(
   paras: ListedPara<Ref>[] | null,
   read: (at: Ref) => Promise<ParaForEdit | undefined>,
@@ -39,10 +47,13 @@ function outlineParagraphs<Ref>(
       return {
         editable: true,
         id: String(Number(id)),
+        place: '',
+        label: rowName(paras, Number(id)),
         before,
+        shown: before,
         change: (text) => {
           const after = fromLine(text, before);
-          return { after, edit: { at: listed.at, text: after } };
+          return { after, shown: after, edit: { at: listed.at, text: after } };
         },
       };
     },

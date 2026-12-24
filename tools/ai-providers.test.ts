@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ANSWER_SCHEMA } from '../src/ai/answer.ts';
 import { CASES } from './ai-cases.ts';
-import { connect, type Effort } from './ai-providers.ts';
+import type { Effort } from '../src/ai/luna.ts';
+import { connect } from './ai-providers.ts';
 import type { AiName } from './ai-keys.ts';
 
 const ANSWER = '{"changes":[],"question":"어느 칸인가요?"}';

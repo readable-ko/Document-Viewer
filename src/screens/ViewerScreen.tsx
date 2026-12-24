@@ -10,6 +10,7 @@ import { renderersFor } from '@/engines/registry';
 import type { Renderer } from '@/engines/types';
 import type { DocFormat } from '@/formats/detect';
 import { DocumentView, type ViewStatus } from '@/viewer/DocumentView';
+import { AiDialog } from './AiUi';
 import { EditBar, LeaveDialog, PickBanner, WorkingOverlay, type EditorUi } from './EditUi';
 import { docxEditorUi } from './DocxEditUi';
 import { hwpEditorUi } from './HwpEditUi';
@@ -45,8 +46,9 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
   const bytes = (active && currentBytes(edit)) || doc.bytes;
   const editable = !!ui && ui.canEdit(renderer?.id) && status?.kind !== 'error' && !(status?.kind === 'done' && status.viewOnly);
   const mode = active ? edit.mode : OFF;
-  const picking = mode.kind === 'pick' || mode.kind === 'target';
-  const showBar = editable && active && (mode.kind !== 'off' || edit.edits.length > 0);
+  // 고치기를 켜 둔 동안. 고치는 창이나 부탁하는 창이 떠 있을 때도 그렇다
+  const picking = !['off', 'working', 'leave'].includes(mode.kind);
+  const showBar = editable && active && (mode.kind !== 'off' || edit.steps.length > 0);
 
   return (
     <div className="relative flex h-dvh flex-col bg-neutral-300">
@@ -109,6 +111,7 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
       {showBar && <EditBar core={edit} summary={<ui.Summary />} />}
       <WorkingOverlay mode={mode} />
       {ui && <ui.Dialog />}
+      {active && <AiDialog core={edit} />}
       <LeaveDialog core={edit} />
       <RenameSheet
         name={renaming ? doc.name : null}

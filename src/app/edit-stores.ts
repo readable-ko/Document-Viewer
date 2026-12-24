@@ -1,3 +1,5 @@
+import { outlineDocx, outlineHwp } from '@/ai/para-outline';
+import { outlineSheets } from '@/ai/sheet-outline';
 import { applyDocxEdits, readParagraph, type DocxParaRef, type DocxTarget } from '@/engines/docx-edit';
 import { readyHwp } from '@/engines/hwp';
 import { applyHwpEdits, hitParagraph, type HwpEdit } from '@/engines/hwp-edit';
@@ -19,6 +21,7 @@ export const useSheetEditStore = createEditStore({
     await readyCalc();
     return applyCellEdits(original, edits);
   },
+  outline: outlineSheets,
 });
 
 // 누른 자리. 쪽 번호와 그 쪽 안 좌표(rhwp 쪽 px)
@@ -35,6 +38,10 @@ export const useHwpEditStore = createEditStore({
     await readyHwp();
     return applyHwpEdits(original, edits);
   },
+  outline: async (bytes) => {
+    await readyHwp();
+    return outlineHwp(bytes);
+  },
 });
 
 // 누른 문단. 번호가 없는 자리는 고칠 수 없는 까닭을 적는다.
@@ -47,13 +54,15 @@ export const useDocxEditStore = createEditStore({
   read: async (bytes, place: DocxPlace): Promise<DocxTarget | 'outside' | 'none' | null> =>
     typeof place === 'string' ? place : readParagraph(bytes, place),
   apply: applyDocxEdits,
+  outline: outlineDocx,
 });
 
 // 고치기가 없는 형식. 뒤로 가면 바로 닫는다
 const closeDocument = () => useDocStore.getState().closeDocument();
 const IDLE: EditCore = {
-  session: null, edits: [], result: null, savedEdits: [], mode: { kind: 'off' }, notice: null,
-  begin: () => {}, end: () => {}, toggle: () => {}, undo: async () => {}, saveAndShare: async () => {},
+  session: null, steps: [], result: null, savedSteps: [], mode: { kind: 'off' }, notice: null,
+  begin: () => {}, end: () => {}, toggle: () => {}, close: () => {}, undo: async () => {}, saveAndShare: async () => {},
+  openAsk: () => {}, sendAsk: async () => {}, backToAsk: () => {}, acceptReview: async () => {},
   requestLeave: closeDocument, stay: () => {}, leave: closeDocument,
 };
 

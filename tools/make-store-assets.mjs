@@ -35,7 +35,7 @@ const ASSETS = [
   {
     file: 'feature-1024x500.png', width: 1024, height: 500, colorType: 2,
     html: page(`<div style="height:500px;display:flex;align-items:center;gap:28px;padding:0 64px">${iconSvg(340)}
-      <div><div style="font-size:60px;font-weight:700;line-height:1.25">영광의<br>문서 뷰어</div>
+      <div><div style="font-size:60px;font-weight:700;line-height:1.25">영광의 AI<br>문서 뷰어</div>
       <div style="font-size:28px;margin-top:22px;opacity:.9">한글, 워드, 엑셀, PPT, PDF를 한 앱에서</div></div></div>`),
   },
 ];

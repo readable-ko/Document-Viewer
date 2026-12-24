@@ -7,6 +7,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import type { ViewStatus } from '@/viewer/DocumentView';
+import { AskAiButton } from './AiUi';
 
 // 고치기 화면에서 형식(엑셀, 한글, 워드)과 상관없는 조각들. 형식마다 다른 것은 EditorUi 로 받는다.
 
@@ -46,9 +47,10 @@ export function EditBar({ core, summary }: { core: EditCore; summary: ReactNode 
     <div className="shrink-0 space-y-2 border-t bg-white px-3 pt-2 pb-3 shadow-[0_-1px_4px_rgb(0_0_0/0.1)]">
       {core.notice && <p className="text-lg text-neutral-700" role="status">{core.notice}</p>}
       {summary}
+      {core.mode.kind !== 'off' && <AskAiButton core={core} />}
       <div className="grid grid-cols-2 gap-2">
         <Button
-          type="button" variant="outline" disabled={busy || core.edits.length === 0} onClick={() => void core.undo()}
+          type="button" variant="outline" disabled={busy || core.steps.length === 0} onClick={() => void core.undo()}
           className="h-14 gap-1 px-1 text-lg"
         >
           <Undo2 className="size-5" />

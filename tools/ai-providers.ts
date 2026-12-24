@@ -2,12 +2,12 @@
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { ANSWER_SCHEMA } from '../src/ai/answer.ts';
+import { chatRequest, completionText, lunaRequest, MAX_TOKENS, unfinished, type Effort } from '../src/ai/luna.ts';
 import type { Complete, Reply } from './ai-eval.ts';
 import type { AiName } from './ai-keys.ts';
 
 // none 은 생각하지 않고 바로 답한다. haiku 는 low 가 가장 낮다
-export const EFFORTS = ['none', 'low', 'medium'] as const;
-export type Effort = (typeof EFFORTS)[number];
+export const EFFORTS: readonly Effort[] = ['none', 'low', 'medium'];
 
 type Model = {
   model: string;
@@ -19,12 +19,6 @@ export const MODELS: Record<AiName, Model> = {
   luna: { model: 'gpt-6-luna', baseURL: 'https://api.openai.com/v1', price: { input: 0.1, output: 0.5 } },
   solar: { model: 'solar-mini-4-5', baseURL: 'https://api.upstage.ai/v1', price: { input: 0.1, output: 0.4 } },
 };
-
-// 생각에 쓴 토큰도 이 안에서 나간다. 모자라면 답이 잘리므로 넉넉히 둔다
-const MAX_TOKENS = 8000;
-
-// 끝까지 답하지 못했으면 까닭을 글자로 돌려준다. JSON 이 아니라서 답 검사에서 버려진다
-const unfinished = (why: string | null) => `답을 끝내지 못함: ${why}`;
 
 export function connect(name: AiName, apiKey: string, effort: Effort, fetch?: typeof globalThis.fetch): Complete {
   const { model, baseURL } = MODELS[name];
@@ -49,18 +43,13 @@ export function connect(name: AiName, apiKey: string, effort: Effort, fetch?: ty
   }
 
   const client = new OpenAI({ apiKey, baseURL, fetch });
-  return async ({ system, user }): Promise<Reply> => {
-    const res = await client.chat.completions.create({
-      model,
-      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-      response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: ANSWER_SCHEMA } },
-      reasoning_effort: effort,
-      // OpenAI 서버에 대화를 남기지 않는다. Upstage 표준 모델은 원래 저장하지 않는다
-      ...(name === 'luna' ? { max_completion_tokens: MAX_TOKENS, store: false } : { max_tokens: MAX_TOKENS }),
-    });
-    const choice = res.choices[0];
+  return async (prompt): Promise<Reply> => {
+    // Upstage 표준 모델은 보낸 글을 원래 저장하지 않는다
+    const res = await client.chat.completions.create(
+      name === 'luna' ? lunaRequest(prompt, effort) : { ...chatRequest(model, prompt, effort), max_tokens: MAX_TOKENS },
+    );
     return {
-      text: choice?.finish_reason === 'stop' ? (choice.message.content ?? unfinished(choice.message.refusal)) : unfinished(choice?.finish_reason ?? null),
+      text: completionText(res),
       inputTokens: res.usage?.prompt_tokens ?? 0,
       outputTokens: res.usage?.completion_tokens ?? 0,
     };

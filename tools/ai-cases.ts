@@ -207,6 +207,9 @@ export const CASES: AiCase[] = [
   { doc: 'trap', say: '볼트 수량을 200개로 바꿔 줘', expect: { '1!D9': '200' } },
   { doc: 'works', say: '배관 쪽 볼트 수량을 120개로', expect: each(work('배관 공사', '볼트', 'D'), [120]) },
   { doc: 'works', say: '볼트 수량 120개로 바꿔 줘', expect: 'ask' }, // 전기와 배관에 하나씩 있다
+  // 되물은 말에 답하면 앱은 앞에 한 말 뒤에 붙여 보낸다
+  { doc: 'works', say: '볼트 수량 120개로 바꿔 줘 배관 쪽이야', expect: each(work('배관 공사', '볼트', 'D'), [120]) },
+  { doc: 'labor', say: '제관공 단가 5천 원 올려 줘 응 전부 다', expect: wages('제관공', 246000) },
   { doc: 'works', say: '17번 품목 단가를 삼십이만 원으로', expect: each(work('철골 공사', 'H빔', 'F'), [320000]) },
   { doc: 'works', say: '케이블 단가를 전부 십 프로 내려 줘', expect: each(work('전기 공사', '케이블', 'F'), [1080, 1620, 2340]) },
   { doc: 'works', say: '전기 공사 수량을 모두 두 배로 해 줘', expect: Object.assign({}, ...electric.map(([, , count], i) => ({ [`D${WORKS_FIRST_ROW + 1 + i}`]: String(count * 2) }))) },

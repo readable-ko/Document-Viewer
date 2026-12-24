@@ -1,5 +1,5 @@
 // AI 에게 보내는 글과, 돌아온 답을 검사하는 부분. 어느 회사의 AI 를 쓰든 같다.
-import type { Outline, Similar } from './outline.ts';
+import type { Outline } from './outline.ts';
 
 // 답의 모양. 회사마다 이 스키마를 그대로 받는 옵션(구조화된 출력)이 있다.
 // strict 모드가 받는 것만 쓴다: 모든 항목이 required 이고 additionalProperties 는 false 다
@@ -40,12 +40,22 @@ export const writePrompt = ({ layout, text }: Pick<Outline<unknown>, 'layout' | 
   user: `<문서>\n${text.replaceAll('</문서>', '')}\n</문서>\n오늘: ${today}\n요청: ${request}`,
 });
 
-export type AiChange<Edit> = { id: string; before: string; after: string; edit: Edit };
+export type AiChange<Edit> = {
+  id: string;
+  place: string;
+  label: string;
+  before: string;
+  after: string;
+  shown: { before: string; after: string }; // 확인 화면에 보일 모양
+  warning?: string;
+  edit: Edit;
+};
+export type Problem = { id: string; reason: string };
 export type Checked<Edit> =
   // 사용자에게 보여 주고 확인받을 것. changes 는 하나 이상이다. leftOut 은 AI 가 빠뜨렸을 수 있는 자리로, 함께 바꿀지 묻는다
-  | { kind: 'changes'; changes: AiChange<Edit>[]; leftOut: Similar[] }
+  | { kind: 'changes'; changes: AiChange<Edit>[]; leftOut: AiChange<Edit>[] }
   | { kind: 'question'; message: string }
-  | { kind: 'rejected'; problems: string[] }; // 답을 믿을 수 없다. 하나라도 틀리면 모두 버린다
+  | { kind: 'rejected'; problems: Problem[] }; // 답을 믿을 수 없다. 하나라도 틀리면 모두 버린다
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
@@ -68,24 +78,41 @@ function parseAnswer(raw: string): { changes: { id: string; text: string }[]; qu
 // 일부만 맞는 답을 적용하면 사용자가 빠진 것을 모른다. 그래서 전부 맞을 때만 changes 를 준다
 export async function checkAnswer<Edit>(raw: string, outline: Pick<Outline<Edit>, 'find' | 'similar'>): Promise<Checked<Edit>> {
   const answer = parseAnswer(raw);
-  if (!answer) return { kind: 'rejected', problems: ['AI 의 답을 읽지 못했어요'] };
+  if (!answer) return { kind: 'rejected', problems: [{ id: '', reason: 'AI의 답을 읽지 못했어요' }] };
   if (answer.question) return { kind: 'question', message: answer.question };
 
-  const problems: string[] = [];
-  const changes = new Map<string, AiChange<Edit>>();
-  for (const { id, text } of answer.changes) {
+  const read = async (id: string, text: string): Promise<AiChange<Edit> | Problem> => {
     const spot = await outline.find(id);
-    if (!spot.editable) {
-      problems.push(`${id}: ${spot.reason}`);
-      continue;
-    }
+    if (!spot.editable) return { id, reason: spot.reason };
     const change = spot.change(text);
-    if ('problem' in change) problems.push(`${id}: ${change.problem}`);
-    else if (changes.has(spot.id)) problems.push(`${id}: 같은 자리를 두 번 바꾸려고 해요`);
-    else changes.set(spot.id, { id: spot.id, before: spot.before, ...change });
+    if ('problem' in change) return { id, reason: change.problem };
+    const { id: name, place, label, before } = spot;
+    // 5.1% 를 5.2% 로 바꿨는데 둘 다 "5%"로 보이는 칸은 값을 그대로 보여 준다
+    const shown = spot.shown === change.shown ? { before, after: change.after } : { before: spot.shown, after: change.shown };
+    return { ...change, id: name, place, label, before, shown };
+  };
+
+  const problems: Problem[] = [];
+  const changes = new Map<string, AiChange<Edit>>();
+  const texts = new Map<string, string>();
+  for (const { id, text } of answer.changes) {
+    const change = await read(id, text);
+    if ('reason' in change) problems.push(change);
+    else if (changes.has(change.id)) problems.push({ id, reason: '같은 자리를 두 번 바꾸려고 해요' });
+    else {
+      changes.set(change.id, change);
+      texts.set(change.id, text);
+    }
   }
   if (problems.length > 0) return { kind: 'rejected', problems };
   const real = [...changes.values()].filter((c) => c.before !== c.after);
-  if (real.length > 0) return { kind: 'changes', changes: real, leftOut: outline.similar(real.map((c) => c.id)) };
+  if (real.length > 0) {
+    const leftOut: AiChange<Edit>[] = [];
+    for (const { id, like } of outline.similar(real.map((c) => c.id))) {
+      const change = await read(id, texts.get(like) ?? '');
+      if (!('reason' in change)) leftOut.push(change);
+    }
+    return { kind: 'changes', changes: real, leftOut };
+  }
   return { kind: 'question', message: '바꿀 곳을 찾지 못했어요. 어디를 바꿀지 다시 말해 주세요' };
 }

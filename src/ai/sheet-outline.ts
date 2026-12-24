@@ -1,7 +1,7 @@
 import { inputText, parseCellText } from '../app/cell-input.ts';
 import { decodeCell, encodeCol } from '../engines/sheet/grid.ts';
-import { listSheets, readCellForEdit, type CellEdit, type ListedSheet } from '../engines/sheet/edit.ts';
-import { fromLine, NO_SUCH_SPOT, toLine, withinLimit, type Outline, type Similar, type Spot } from './outline.ts';
+import { listSheets, openCells, type CellEdit, type ListedSheet } from '../engines/sheet/edit.ts';
+import { fromLine, NO_SUCH_SPOT, toLine, withinLimit, type Outline, type Spot } from './outline.ts';
 
 const ONE_SHEET = '엑셀 문서다. 한 줄이 시트의 한 줄이고 칸은 탭으로 나뉜다. 자리는 칸 주소로 답한다(예: B2).';
 const MANY_SHEETS = `엑셀 문서다. "[1] 이름" 은 시트 번호와 이름이고, 그 아래는 한 줄이 시트의 한 줄이다. 칸은 탭으로 나뉜다.
@@ -14,10 +14,10 @@ const EXTRA_ROWS = 20;
 const EXTRA_COLS = 3;
 
 type Box = { from: { r: number; c: number }; to: { r: number; c: number } };
-type Page = { name: string; hiddenRows: Set<number>; hiddenCols: ListedSheet['hiddenCols']; merges: Box[]; end: { r: number; c: number }; filled: Set<string> };
+type Page = { name: string; hiddenRows: Set<number>; hiddenCols: ListedSheet['hiddenCols']; merges: Box[]; end: { r: number; c: number }; filled: Set<string>; labels: Map<number, { cell: string; text: string }> };
 
 // 줄의 이름(첫 글자 칸)과 그 줄에서 고칠 수 있는 칸 하나
-type Item = Similar & { column: string };
+type Item = { id: string; label: string; before: string; column: string };
 // 이름 앞의 "①", "(1)", "2.", "가." 같은 번호와 띄어쓰기를 뺀다. 번호는 줄마다 달라서 같은 이름을 찾는 데 방해가 된다
 const nameOf = (text: string) => text.replace(/^(?:\s|[\u2460-\u24ff]|\(?\d+[.)]|[가나다라마바사아자차카타파하][.)](?=\s))+/, '').replace(/\s+/g, '');
 
@@ -38,7 +38,7 @@ export async function outlineSheets(bytes: Uint8Array): Promise<Outline<CellEdit
   const items: Item[] = [];
   for (const sheet of visible) {
     const page: Page = {
-      name: sheet.name, hiddenRows: new Set(), hiddenCols: sheet.hiddenCols, merges: sheet.merges.map(toBox), end: { r: 0, c: 0 }, filled: new Set(),
+      name: sheet.name, hiddenRows: new Set(), hiddenCols: sheet.hiddenCols, merges: sheet.merges.map(toBox), end: { r: 0, c: 0 }, filled: new Set(), labels: new Map(),
     };
     pages.push(page);
     const prefix = single ? '' : `${pages.length}!`;
@@ -54,13 +54,17 @@ export async function outlineSheets(bytes: Uint8Array): Promise<Outline<CellEdit
         if (hidden || isHiddenCol(sheet.hiddenCols, c)) continue;
         const text = inputText(input, date);
         shown.push(`${prefix}${cell}${formula ? '=' : ':'}${toLine(text).replaceAll('\t', ' ')}`);
-        if (!label && input.kind === 'text') label = nameOf(text);
+        if (!label && input.kind === 'text') {
+          label = nameOf(text);
+          if (label) page.labels.set(r, { cell, text: text.trim() });
+        }
         else if (label && !formula) items.push({ id: `${prefix}${cell}`, column: `${prefix}${c}`, label, before: text });
       }
       if (shown.length > 0) lines.push(shown.join('\t'));
     }
   }
 
+  const readCell = await openCells(bytes);
   const find = async (id: string): Promise<Spot<CellEdit>> => {
     const m = /^(?:(\d+)!)?([A-Z]{1,3})([1-9]\d*)$/.exec(id.trim().toUpperCase());
     const no = m?.[1] ?? (single ? '1' : undefined);
@@ -80,28 +84,36 @@ export async function outlineSheets(bytes: Uint8Array): Promise<Outline<CellEdit
     }
 
     const at = { sheet: page.name, cell };
-    const target = await readCellForEdit(bytes, at);
+    const { cell: target, show } = await readCell(at);
     if (!target.editable) return { editable: false, reason: target.reason === 'formula' ? '수식이 든 칸이라 고칠 수 없어요' : NO_SUCH_SPOT.reason };
     const { input: current, date } = target;
     const before = inputText(current, date);
+    const name = page.labels.get(decodeCell(cell).r);
     return {
       editable: true,
       id: single ? cell : `${no}!${cell}`,
+      place: single ? `${cell} 칸` : `${page.name} ${cell} 칸`,
+      label: name && name.cell !== cell ? name.text : '',
       before,
+      shown: show(current),
       change: (text) => {
         const input = parseCellText(fromLine(text, before), current, date);
         const after = inputText(input, date);
         // "15%" 나 "1500원" 이 글자로 들어가면 합계에서 빠진다. "협의" 같은 말은 받는다
-        if (current.kind === 'number' && input.kind === 'text' && /\d/.test(after)) return { problem: `숫자 칸에 "${after}" 를 넣을 수 없어요` };
-        return { after, edit: { at, input } };
+        const numberToText = current.kind === 'number' && input.kind === 'text';
+        if (numberToText && /\d/.test(after)) return { problem: `숫자 칸에 "${after}" 를 넣을 수 없어요` };
+        return { after, shown: show(input), ...(numberToText && { warning: '숫자 칸에 글자를 넣어요. 합계에서 빠지거나 오류가 나올 수 있어요.' }), edit: { at, input } };
       },
     };
   };
   const similar = (changed: string[]) => {
     const done = new Set(changed);
     const key = (x: Item) => JSON.stringify([x.column, x.label, x.before]);
-    const wanted = new Set(items.filter((x) => done.has(x.id)).map(key));
-    return items.filter((x) => !done.has(x.id) && wanted.has(key(x))).map(({ id, label, before }) => ({ id, label, before }));
+    const wanted = new Map(items.filter((x) => done.has(x.id)).map((x) => [key(x), x.id]));
+    return items.flatMap((x) => {
+      const like = wanted.get(key(x));
+      return done.has(x.id) || !like ? [] : [{ id: x.id, like }];
+    });
   };
   return { layout: `${single ? ONE_SHEET : MANY_SHEETS}\n${CELLS}`, text: withinLimit(lines.join('\n')), find, similar };
 }

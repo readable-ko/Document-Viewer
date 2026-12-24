@@ -60,7 +60,7 @@ async function grade<Edit>(format: Format<Edit>, bytes: Uint8Array, task: AiCase
 
 function describe(checked: Checked<unknown>): string {
   if (checked.kind === 'question') return `되물음: ${checked.message}`;
-  if (checked.kind === 'rejected') return `버림: ${checked.problems.join(', ')}`;
+  if (checked.kind === 'rejected') return `버림: ${checked.problems.map((p) => `${p.id}: ${p.reason}`).join(', ')}`;
   const changes = checked.changes.map((c) => `${c.id} ${JSON.stringify(c.before)} → ${JSON.stringify(c.after)}`).join(', ');
   return changes + (checked.leftOut.length > 0 ? ` | 앱이 찾은 빠진 칸: ${checked.leftOut.map((x) => x.id).join(', ')}` : '');
 }

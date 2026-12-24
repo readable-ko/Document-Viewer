@@ -63,7 +63,7 @@ test('보이는 시트가 하나면 시트 번호 없이 주고받는다', async
   assert.equal(one.text, 'A1:수량\tB1:3');
   for (const id of ['B1', '1!B1']) {
     const checked = await checkAnswer(answer({ [id]: '5' }), one);
-    assert.deepEqual(checked.kind === 'changes' && checked.changes[0], { id: 'B1', before: '3', after: '5', edit: { at: { sheet: '견적', cell: 'B1' }, input: { kind: 'number', value: 5 } } });
+    assert.deepEqual(checked.kind === 'changes' && checked.changes[0], { id: 'B1', place: 'B1 칸', label: '수량', before: '3', after: '5', shown: { before: '3', after: '5' }, edit: { at: { sheet: '견적', cell: 'B1' }, input: { kind: 'number', value: 5 } } });
   }
   assert.equal((await checkAnswer(answer({ '2!B1': '5' }), one)).kind, 'rejected');
   // 시트가 여럿이면 번호 없는 자리를 짐작하지 않는다
@@ -92,7 +92,10 @@ test('이름과 값이 같은데 바꾸지 않은 칸을 알려 준다', async (
   const outline = await outlineSheets(new Uint8Array(await wb.xlsx.writeBuffer()));
   const checked = await checkAnswer(answer({ C2: '246000' }), outline);
   // 다른 이름(비계공), 다른 값(250000), 수식 칸은 넣지 않는다
-  assert.deepEqual(checked.kind === 'changes' && checked.leftOut, [{ id: 'C5', label: '플)제관공', before: '241000' }]);
+  assert.deepEqual(checked.kind === 'changes' && checked.leftOut, [{
+    id: 'C5', place: 'C5 칸', label: '③ 플) 제관공', before: '241000', after: '246000', shown: { before: '241000', after: '246000' },
+    edit: { at: { sheet: '을지', cell: 'C5' }, input: { kind: 'number', value: 246000 } },
+  }]);
   const all = await checkAnswer(answer({ C2: '246000', C5: '246000' }), outline);
   assert.deepEqual(all.kind === 'changes' && all.leftOut, []);
 });
@@ -100,7 +103,7 @@ test('이름과 값이 같은데 바꾸지 않은 칸을 알려 준다', async (
 test('합친 칸은 비어 있으면 왼쪽 위 칸에 넣고, 차 있으면 막는다', async () => {
   const empty = await checkAnswer(answer({ '1!C5': '협의' }), sheets);
   assert.deepEqual(empty.kind === 'changes' && empty.changes[0].edit, { at: { sheet: '견적', cell: 'B5' }, input: { kind: 'text', value: '협의' } });
-  assert.deepEqual(await checkAnswer(answer({ '1!B7': '새 제목' }), sheets), { kind: 'rejected', problems: ['1!B7: A7 와 합친 칸이에요'] });
+  assert.deepEqual(await checkAnswer(answer({ '1!B7': '새 제목' }), sheets), { kind: 'rejected', problems: [{ id: '1!B7', reason: 'A7 와 합친 칸이에요' }] });
   // 같은 합친 칸을 두 이름으로 말한 답
   assert.equal((await checkAnswer(answer({ '1!B5': '협의', '1!C5': '미정' }), sheets)).kind, 'rejected');
 });
@@ -115,9 +118,23 @@ for (const [name, id, text] of [
   });
 }
 
-test('숫자 칸에 말은 넣을 수 있다', async () => {
-  const checked = await checkAnswer(answer({ '1!C2': '협의' }), sheets);
-  assert.equal(checked.kind === 'changes' && checked.changes[0].after, '협의');
+test('숫자 칸에 말을 넣을 수 있고, 합계에서 빠질 수 있다고 알린다', async () => {
+  const checked = await checkAnswer(answer({ '1!C2': '협의', '1!B2': '5' }), sheets);
+  assert.equal(checked.kind, 'changes');
+  if (checked.kind !== 'changes') return;
+  assert.deepEqual(checked.changes.map((c) => [c.after, !!c.warning]), [['협의', true], ['5', false]]);
+});
+
+test('확인 화면에는 문서에 보이는 모양으로 적는다', async () => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('견적');
+  ws.addRows([['단가', 241000], ['할인율', 0.05], ['비율', 0.051]]);
+  ws.getCell('B1').numFmt = '#,##0';
+  for (const cell of ['B2', 'B3']) ws.getCell(cell).numFmt = '0%';
+  const checked = await checkAnswer(answer({ B1: '246000', B2: '0.1', B3: '0.052' }), await outlineSheets(new Uint8Array(await wb.xlsx.writeBuffer())));
+  assert.deepEqual(checked.kind === 'changes' && checked.changes.map((c) => c.shown), [
+    { before: '241,000', after: '246,000' }, { before: '5%', after: '10%' }, { before: '0.051', after: '0.052' },
+  ]);
 });
 
 test('한글은 본문과 표 칸을 순서대로 적고, 수식이 든 문단은 =, 표의 빈 칸은 남긴다', async () => {

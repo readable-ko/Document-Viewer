@@ -1,13 +1,19 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useDocStore } from '@/app/store';
 import { OpenFileButton } from '@/components/OpenFileButton';
+import { PrivacySheet } from '@/components/PrivacySheet';
 import { RecentList } from '@/components/RecentList';
+import { Button } from '@/components/ui/button';
 import { SampleList } from '@/dev/SampleList';
+import { AiSettings } from './AiUi';
 
 export function HomeScreen() {
   const recents = useDocStore((s) => s.recents);
   const error = useDocStore((s) => s.notice);
   const { openDocument, openRecent, loadRecents, removeRecent, renameDocument, setNotice: setError } = useDocStore.getState();
+
+  const [sheet, setSheet] = useState<'ai' | 'privacy' | null>(null);
+  const closeSheet = useCallback(() => setSheet(null), []);
 
   useEffect(() => {
     void loadRecents();
@@ -44,6 +50,13 @@ export function HomeScreen() {
             onRemove={(id) => void removeRecent(id)}
           />
         </section>
+
+        <footer className="flex flex-wrap justify-center gap-2 border-t pt-4">
+          <Button type="button" variant="ghost" onClick={() => setSheet('ai')} className="h-12 px-4 text-lg text-neutral-700">AI 설정</Button>
+          <Button type="button" variant="ghost" onClick={() => setSheet('privacy')} className="h-12 px-4 text-lg text-neutral-700">개인정보 안내</Button>
+        </footer>
+        <AiSettings open={sheet === 'ai'} onClose={closeSheet} />
+        <PrivacySheet open={sheet === 'privacy'} onClose={closeSheet} />
 
         {import.meta.env.DEV && (
           <SampleList onOpen={(name, bytes) => void openDocument({ name, bytes, source: 'sample' }).catch(fail)} />

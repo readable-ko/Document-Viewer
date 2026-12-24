@@ -6,17 +6,18 @@ export type Outline<Edit> = {
   text: string;
   // AI 가 답한 자리를 원본에서 다시 찾는다. 사람이 그 자리를 눌렀을 때와 같은 함수로 읽는다
   find: (id: string) => Promise<Spot<Edit>>;
-  // 바꾼 자리와 이름도 값도 같은데 바꾸지 않은 자리. 견적서의 "제관공"처럼 되풀이되는 줄을 AI 가 하나씩 빠뜨린다
+  // 바꾼 자리(like)와 이름도 값도 같은데 바꾸지 않은 자리. 견적서의 "제관공"처럼 되풀이되는 줄을 AI 가 하나씩 빠뜨린다
   similar: (changed: string[]) => Similar[];
 };
-export type Similar = { id: string; label: string; before: string };
+export type Similar = { id: string; like: string };
 
 export type Spot<Edit> =
   // id 는 정식 이름이다. 합친 칸은 어느 칸으로 말해도 왼쪽 위 칸이 된다
-  | { editable: true; id: string; before: string; change: (text: string) => Change<Edit> }
+  // place 는 사용자가 알아볼 자리("을지 E10"), label 은 그 줄의 이름("제관공")이다. 없으면 빈 글자다. shown 은 문서에 보이는 모양("241,000")이다
+  | { editable: true; id: string; place: string; label: string; before: string; shown: string; change: (text: string) => Change<Edit> }
   | { editable: false; reason: string };
-// 화면에 보여 줄 고친 뒤 글자와, 고치기 엔진에 넘길 값. 넣으면 안 되는 글자면 problem 이다
-export type Change<Edit> = { after: string; edit: Edit } | { problem: string };
+// 고친 뒤 글자와, 고치기 엔진에 넘길 값. 넣으면 안 되는 글자면 problem 이다. warning 은 넣을 수는 있지만 알려야 할 것이다
+export type Change<Edit> = { after: string; shown: string; warning?: string; edit: Edit } | { problem: string };
 
 export const NO_SUCH_SPOT = { editable: false, reason: '문서에 없는 자리예요' } as const;
 export const LOCKED = '보낸 곳에서 고치지 못하게 잠근 문서예요';
@@ -30,6 +31,6 @@ export const fromLine = (text: string, before: string) => (before.includes(BREAK
 // 이보다 길면 보내지 않는다. 한글은 한 글자가 한 토큰 안팎이고, 10만 토큰부터 값이 오르는 모델이 있다
 const MAX_CHARS = 80_000;
 export function withinLimit(text: string): string {
-  if (text.length > MAX_CHARS) throw new Error('문서가 너무 길어서 AI 에게 맡길 수 없어요');
+  if (text.length > MAX_CHARS) throw new Error('문서가 너무 길어서 AI에게 맡길 수 없어요');
   return text;
 }
