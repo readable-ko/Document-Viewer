@@ -21,7 +21,7 @@ export const lunaRequest = (prompt: Prompt, effort: Effort = 'medium') => ({
   store: false, // OpenAI 서버에 대화를 남기지 않는다
 });
 
-const field = (value: unknown, key: string): unknown =>
+export const field = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 
 // 답의 글자. 끝까지 답하지 못했으면 까닭을 적는다. 그 글은 JSON 이 아니라서 checkAnswer 가 버린다

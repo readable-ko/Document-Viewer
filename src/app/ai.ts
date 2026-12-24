@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import type { Prompt } from '../ai/answer.ts';
-import { completionText, lunaRequest } from '../ai/luna.ts';
+import { completionText, field, lunaRequest } from '../ai/luna.ts';
 
 // AI 부르기, 키 보관, 말 받아쓰기. 안드로이드 쪽은 AiPlugin.java 다.
 // 키는 넣기만 하고 다시 읽을 수 없다. 화면은 키가 있는지만 안다.
@@ -8,7 +8,7 @@ import { completionText, lunaRequest } from '../ai/luna.ts';
 type AiPlugin = {
   status(): Promise<{ hasKey: boolean }>;
   saveKey(options: { key: string }): Promise<void>;
-  checkKey(options: { key?: string }): Promise<{ status: number }>;
+  checkKey(options: { key?: string }): Promise<{ status: number; body: string }>;
   ask(options: { body: string }): Promise<{ status: number; body: string }>;
   listen(options: { prompt: string }): Promise<{ text?: string }>;
 };
@@ -32,43 +32,70 @@ const Ai = registerPlugin<AiPlugin>('Ai', {
 export const hasAiKey = async (): Promise<boolean> => (await Ai.status()).hasKey;
 export const saveAiKey = (key: string): Promise<void> => Ai.saveKey({ key });
 
-export type KeyCheck = 'right' | 'wrong' | 'unknown';
+// unsure 는 키가 틀렸다고는 할 수 없는 때다. 연결이 안 되거나, 붐비거나, 권한이 모자란 키다
+export type KeyCheck = { kind: 'right' } | { kind: 'wrong' | 'unsure'; why: string };
 
 // 키로 빈 부탁을 보내 본다. 돈은 들지 않는다. key 를 비우면 들어 있는 키를 확인한다.
-// 맞는 키면 부탁이 비었다는 400, 틀린 키면 401 이 온다. 문서에 적힌 약속은 아니라서 나머지는 모두 "모름"이다
+// 키가 맞으면 부탁이 비었다는 400 이 온다. 문서에 적힌 약속은 아니라서, 키가 틀렸다는 글이 올 때만 wrong 이다
 export async function checkAiKey(key?: string): Promise<KeyCheck> {
-  const status = await Ai.checkKey({ key }).then((reply) => reply.status, () => 0);
-  if (status === 401) return 'wrong';
-  return status === 400 ? 'right' : 'unknown';
+  let reply: { status: number; body: string };
+  try {
+    reply = await Ai.checkKey({ key });
+  } catch {
+    return { kind: 'unsure', why: OFFLINE };
+  }
+  if (reply.status === 400) return { kind: 'right' };
+  const error = failure(reply.status, reply.body);
+  return { kind: error instanceof AiKeyError && error.badKey ? 'wrong' : 'unsure', why: error.message };
 }
 
 // 말을 글자로 받는다. 그만두었으면 빈 글자다
 export const listen = async (): Promise<string> => (await Ai.listen({ prompt: '무엇을 바꿀까요?' })).text?.trim() ?? '';
 
-// 키를 다시 넣어야 풀리는 오류
-export class AiKeyError extends Error {}
+const OFFLINE = 'AI에 연결하지 못했어요. 인터넷이 되는지 확인해 주세요.';
+
+// AI 설정에서 풀 수 있는 오류. badKey 는 키 자체를 못 쓴다는 뜻이다. 권한이 모자란 키는 OpenAI 에서 권한을 고쳐 쓸 수 있다
+export class AiKeyError extends Error {
+  readonly badKey: boolean;
+  constructor(message: string, badKey: boolean) {
+    super(message);
+    this.badKey = badKey;
+  }
+}
 
 export async function askAi(prompt: Prompt): Promise<string> {
   let reply: { status: number; body: string };
   try {
     reply = await Ai.ask({ body: JSON.stringify(lunaRequest(prompt)) });
   } catch {
-    throw new Error('AI에 연결하지 못했어요. 인터넷이 되는지 확인해 주세요.');
+    throw new Error(OFFLINE);
   }
   if (reply.status === 200) return completionText(parse(reply.body));
   throw failure(reply.status, reply.body);
 }
 
-// 서버가 준 오류 글에는 키의 일부가 들어 있기도 해서 화면에 옮기지 않는다
 export function failure(status: number, body: string): Error {
-  if (status === 401 || status === 403) return new AiKeyError('AI 키가 맞지 않거나 기한이 끝났어요. 키를 다시 넣어 주세요.');
+  const error = field(parse(body), 'error');
+  const code = field(error, 'code');
+  const text = field(error, 'message');
+  const message = typeof text === 'string' ? text : '';
+  // 우리말로 옮겨 둔 까닭이 아니면 받은 글을 보여 준다. 서버가 키를 그대로 되돌려 주기도 해서 지운다
+  const said = message ? ` OpenAI가 보낸 말: ${message.replace(/sk-\S+/g, '(키)').slice(0, 200)}` : '';
+  if (status === 401 || status === 403) {
+    if (/expired/i.test(`${String(code)} ${message}`)) return new AiKeyError('기한이 끝난 키예요. OpenAI에서 새 키를 만들어 넣어 주세요.', true);
+    if (code === 'invalid_api_key') return new AiKeyError('OpenAI가 모르는 키예요. 잘못 적었거나, 지웠거나 기한이 끝난 키일 수 있어요.', true);
+    if (/missing.scope|insufficient permissions/i.test(`${String(code)} ${message}`)) {
+      return new AiKeyError('이 키에는 AI에게 부탁할 권한이 없어요. OpenAI의 키 설정에서 권한을 All로 바꿔 주세요.', false);
+    }
+    return new AiKeyError(said ? `OpenAI가 이 키를 받지 않았어요.${said}` : 'OpenAI가 이 키를 받지 않았어요. 키를 다시 넣어 주세요.', false);
+  }
   if (status === 429) {
     return new Error(/insufficient_quota|credit_balance_exhausted/.test(body)
       ? 'AI에 넣어 둔 돈을 다 썼어요. OpenAI 에서 충전해 주세요.'
       : '지금은 AI에게 부탁이 많아요. 조금 뒤에 다시 해 주세요.');
   }
   if (status >= 500) return new Error('AI 서버가 잠시 멈췄어요. 조금 뒤에 다시 해 주세요.');
-  return new Error(`AI가 부탁을 받지 못했어요. (${status})`);
+  return new Error(`AI가 부탁을 받지 못했어요. (${status})${said}`);
 }
 
 function parse(text: string): unknown {

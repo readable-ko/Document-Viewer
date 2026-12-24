@@ -82,13 +82,6 @@ function Consent({ onAgree, onClose }: { onAgree: () => void; onClose: () => voi
   );
 }
 
-// 입력칸에 다른 키가 적혀 있을 수도 있으므로 어느 키 이야기인지 밝힌다
-const STORED_KEY_NOTE = {
-  right: '들어 있는 키는 맞는 키예요.',
-  wrong: '들어 있는 키는 OpenAI가 모르는 키예요. 새 키를 넣어 주세요.',
-  unknown: '들어 있는 키를 지금은 확인하지 못했어요. 인터넷이 되는지 보고 다시 해 주세요.',
-};
-
 type KeyStep =
   | { kind: 'typing'; note: string | null; good?: boolean }
   | { kind: 'checking' }
@@ -123,18 +116,21 @@ function KeyForm({ hasKey, onSaved, onClose }: { hasKey: boolean; onSaved: () =>
     setStep({ kind: 'checking' });
     const result = await checkAiKey(typed);
     if (!open.current) return;
-    if (result === 'wrong') setStep({ kind: 'typing', note: `적은 키는 OpenAI가 모르는 키라서 넣지 않았어요. 빠지거나 더 들어간 글자가 없는지 봐 주세요.${hasKey ? ' 들어 있던 키는 그대로 있어요.' : ''}` });
+    if (result.kind === 'wrong') setStep({ kind: 'typing', note: `적은 키를 넣지 않았어요. ${result.why}${hasKey ? ' 들어 있던 키는 그대로 있어요.' : ''}` });
     else {
       await store(typed, () => setStep({
         kind: 'saved',
-        note: result === 'right' ? '맞는 키예요. 넣어 두었어요.' : '키를 넣어 두었어요. 맞는지는 확인하지 못했어요.',
+        note: result.kind === 'right' ? '맞는 키예요. 넣어 두었어요.' : `키를 넣어 두었지만 확인하지 못했어요. ${result.why}`,
       }));
     }
   };
   const checkStored = async () => {
     setStep({ kind: 'checking' });
     const result = await checkAiKey();
-    setStep({ kind: 'typing', note: STORED_KEY_NOTE[result], good: result === 'right' });
+    // 입력칸에 다른 키가 적혀 있을 수도 있으므로 어느 키 이야기인지 밝힌다
+    const note = result.kind === 'right' ? '들어 있는 키는 맞는 키예요.'
+      : `${result.kind === 'wrong' ? '들어 있는 키는 쓸 수 없어요.' : '들어 있는 키를 확인하지 못했어요.'} ${result.why}`;
+    setStep({ kind: 'typing', note, good: result.kind === 'right' });
   };
 
   if (step.kind === 'saved') {
