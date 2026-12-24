@@ -80,6 +80,9 @@ function cellText(cell: ExcelJS.Cell, formatted: XLSX.WorkSheet | undefined): st
 const isNumeric = (v: ExcelJS.CellValue) =>
   typeof v === 'number' || (!!v && typeof v === 'object' && 'result' in v && typeof v.result === 'number');
 
+const isDate = (v: ExcelJS.CellValue) =>
+  v instanceof Date || (!!v && typeof v === 'object' && 'result' in v && v.result instanceof Date);
+
 // 서식이 같은 칸은 ExcelJS 가 같은 style 객체를 나눠 쓴다. 서식마다 한 번만 바꾸고 결과를 함께 쓴다.
 // 그래서 돌려받은 객체를 고치면 안 된다
 function styleReader(): (cell: ExcelJS.Cell) => Record<string, string> {
@@ -149,6 +152,7 @@ function sheetToGrid(
       const cell = row.getCell(c + 1);
       line.push({
         text: cellText(cell, formatted), style: styleOf(cell), rowSpan: 1, colSpan: 1, address: `${encodeCol(c)}${r + 1}`,
+        number: isNumeric(cell.value) || isDate(cell.value),
       });
     }
     cells.push(line);
@@ -212,7 +216,7 @@ export const exceljsRenderer: Renderer = {
     const labels: string[] = [];
     for (const ws of wb.worksheets) {
       if (ws.state !== 'visible') continue;
-      pages.push(renderGrid(sheetToGrid(wb, ws, texts.Sheets[ws.name], notes), container));
+      pages.push(await renderGrid(sheetToGrid(wb, ws, texts.Sheets[ws.name], notes), container));
       labels.push(ws.name);
     }
     return { pages, labels, unit: 'sheet', notes };

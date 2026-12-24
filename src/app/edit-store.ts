@@ -1,5 +1,5 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
-import { copyName } from './copy-name';
+import { sendName } from './copy-name';
 import { shareDocument } from './incoming';
 import { useDocStore, type OpenDoc } from './store';
 
@@ -26,7 +26,6 @@ export type EditMode<Target> =
 
 type Session = {
   docId: string;
-  name: string;
   original: Uint8Array; // 고치기는 항상 이 원본에서 다시 시작한다
   keepCopy: boolean; // 저장한 사본과 고치다 만 내용을 최근 문서에 남길지. 개발용 샘플은 남기지 않는다
 };
@@ -102,7 +101,7 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
       begin(doc) {
         setState({
           ...idle,
-          session: { docId: doc.id, name: doc.name, original: doc.bytes, keepCopy: doc.source !== 'sample' },
+          session: { docId: doc.id, original: doc.bytes, keepCopy: doc.source !== 'sample' },
         });
         // 같은 형식의 같은 원본에서 이 스토어가 보관한 목록이다
         const edits = doc.draft as Edit[] | undefined;
@@ -169,10 +168,11 @@ export function createEditStore<Place, Target, Edit, Result extends EditResult>(
 
       async saveAndShare() {
         const { result, edits } = getState();
-        if (!result) return;
+        const doc = useDocStore.getState().doc;
+        if (!result || !doc) return;
         await run('저장하는 중…', async (session) => {
-          const name = copyName(session.name, spec.extension);
-          if (session.keepCopy) await useDocStore.getState().addRecentCopy({ name, bytes: result.bytes });
+          const name = sendName(doc, spec.extension);
+          if (session.keepCopy) await useDocStore.getState().addRecentCopy({ name, bytes: result.bytes, renamed: doc.renamed });
           await shareDocument(name, result.bytes, spec.mime);
           await keepDraft(session, []);
           return { savedEdits: edits, notice: `저장했어요: ${name}` };

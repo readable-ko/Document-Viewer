@@ -37,7 +37,7 @@ function sheetToGrid(name: string, ws: XLSX.WorkSheet, styles: XlsSheetStyles | 
       const style: CssStyle = { ...(cssAt(r, c) ?? (styles ? {} : GRIDLINE)) };
       if (cell?.t === 'n' && !style['text-align']) style['text-align'] = 'right';
       const text = formatDbNum(cell?.v, cell?.z as string | undefined) ?? cell?.w ?? (cell?.v !== undefined ? String(cell.v) : '');
-      line.push({ text, style, rowSpan: 1, colSpan: 1 });
+      line.push({ text, style, rowSpan: 1, colSpan: 1, number: cell?.t === 'n' || cell?.t === 'd' });
     }
     cells.push(line);
   }
@@ -78,7 +78,7 @@ export const sheetjsRenderer: Renderer = {
     for (const name of wb.SheetNames) {
       const hidden = wb.Workbook?.Sheets?.find((s) => s.name === name)?.Hidden;
       if (hidden) continue;
-      pages.push(renderGrid(sheetToGrid(name, wb.Sheets[name], styles?.sheets.get(name), styles?.xfCss ?? []), container));
+      pages.push(await renderGrid(sheetToGrid(name, wb.Sheets[name], styles?.sheets.get(name), styles?.xfCss ?? []), container));
       labels.push(name);
     }
     return { pages, labels, unit: 'sheet', notes };

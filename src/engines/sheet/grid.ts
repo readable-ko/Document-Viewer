@@ -9,6 +9,7 @@ export type GridCell = {
   text: string;
   address?: string; // "F12". 칸 고치기에서 누른 칸을 찾는 데 쓴다
   style: Record<string, string>; // CSS 속성 이름(kebab-case) -> 값
+  number?: boolean; // 숫자나 날짜. 끝이 잘리면 다른 값으로 읽히므로 다 보일 때까지 열을 넓힌다
   rowSpan: number;
   colSpan: number;
 };
@@ -24,8 +25,8 @@ export type GridImage = {
 export type GridSheet = {
   name: string; // 제목으로 보이는 이름
   sheet?: string; // 파일 안 시트 이름. 칸 고치기에서 쓴다
-  colWidths: number[]; // px
-  rowHeights: number[]; // px
+  colWidths: number[]; // px. 숨긴 열은 0
+  rowHeights: number[]; // px. 숨긴 줄은 0
   // null 은 병합으로 가려진 칸
   cells: (GridCell | null)[][];
   images: GridImage[];
@@ -75,16 +76,89 @@ export function chunkStarts(cells: (GridCell | null)[][], size = CHUNK_ROWS): nu
   return starts;
 }
 
-// 엑셀은 칸보다 긴 글을 오른쪽 빈칸 위로 넘쳐 보여 준다. 그렇게 쓸 수 있는 폭(px)이다. 넘치면 안 되는 칸은 0
-export function spillWidth(row: (GridCell | null)[], c: number, colWidths: number[]): number {
+// 엑셀은 칸보다 긴 글을 오른쪽 빈칸 위로 넘쳐 보여 준다. 그렇게 쓸 수 있는 폭(px)이다. 넘치면 안 되는 칸은 0.
+// beyond 는 마지막 열 오른쪽에 더 쓸 수 있는 폭이다. 줄 끝까지 빈칸일 때만 쓴다
+export function spillWidth(row: (GridCell | null)[], c: number, colWidths: number[], beyond = 0): number {
   const cell = row[c];
   if (!cell || cell.text === '' || cell.style['white-space'] || cell.style['text-align'] === 'right') return 0;
   let width = 0;
-  for (let i = c + cell.colSpan; i < row.length && row[i]?.text === ''; i++) width += colWidths[i];
-  return width;
+  let i = c + cell.colSpan;
+  for (; i < row.length && row[i]?.text === ''; i++) width += colWidths[i];
+  return i < row.length ? width : width + beyond;
 }
 
-export function renderGrid(sheet: GridSheet, container: HTMLElement): HTMLElement {
+// 글이 잘리지 않게 넓힌 열 폭과, 마지막 열을 넘친 글이 쓰는 종이 오른쪽 폭
+export type ColumnLayout = { colWidths: number[]; overhang: number };
+export type MeasureText = (text: string, style: GridCell['style']) => number;
+
+const DEFAULT_FONT_PX = 15; // .sheet-table 의 글자 크기
+const CELL_EDGE = 6; // 칸 좌우 안쪽 여백과 테두리
+const MIN_TEXT_LIMIT = 600;
+
+// 엑셀 열 폭에서 시작해 글이 잘리는 칸이 있는 열만 넓힌다. 글꼴이 엑셀과 달라 조금씩 모자라는 칸도 여기서 맞는다.
+// 숫자는 언제나 다 보이게 한다. 글은 한없이 길 수 있어서 시트 폭만큼까지만 넓히고, 줄이 많은 시트에서는 엑셀처럼 자른다.
+// 칸이 수만 개일 수 있어서, 한 글자를 글자 크기만큼으로 넉넉히 어림해도 들어가는 칸은 재지 않는다
+export function layoutColumns(sheet: GridSheet, measure: MeasureText, widenText: boolean): ColumnLayout {
+  const colWidths = [...sheet.colWidths];
+  const limit = Math.max(colWidths.reduce((a, b) => a + b, 0), MIN_TEXT_LIMIT);
+  // 칸 오른쪽 끝에서 글이 얼마나 더 나가는지(px)
+  const missing = (row: (GridCell | null)[], c: number, beyond: number): number => {
+    const cell = row[c];
+    if (!cell || cell.text === '' || colWidths[c] === 0 || (cell.style['white-space'] && !cell.number)) return 0;
+    let room = spillWidth(row, c, colWidths, beyond) - CELL_EDGE;
+    for (let i = c; i < c + cell.colSpan; i++) room += colWidths[i];
+    if (cell.text.length * (parseFloat(cell.style['font-size']) || DEFAULT_FONT_PX) <= room) return 0;
+    return Math.max(0, Math.ceil(measure(cell.text, cell.style) - room));
+  };
+  const visible = sheet.cells.filter((_, r) => sheet.rowHeights[r] !== 0);
+  for (const row of visible) {
+    row.forEach((cell, c) => {
+      if (!cell || !(cell.number || widenText)) return;
+      const more = missing(row, c, Infinity);
+      if (more === 0) return;
+      let last = c + cell.colSpan - 1;
+      while (last > c && colWidths[last] === 0) last--;
+      const wanted = colWidths[last] + more;
+      colWidths[last] = cell.number ? wanted : Math.max(colWidths[last], Math.min(wanted, limit));
+    });
+  }
+  let overhang = 0;
+  for (const row of visible) {
+    row.forEach((cell, c) => {
+      // 줄 끝까지 빈칸인 칸만 종이 오른쪽으로 넘칠 수 있다
+      if (cell && spillWidth(row, c, colWidths, Infinity) === Infinity) overhang = Math.max(overhang, missing(row, c, 0));
+    });
+  }
+  return { colWidths, overhang: Math.min(overhang, limit) };
+}
+
+const fontOf = (style: GridCell['style']) =>
+  `${style['font-style'] ?? 'normal'} ${style['font-weight'] ?? 400} ${style['font-size'] ?? `${DEFAULT_FONT_PX}px`} ${style['font-family'] ?? '"맑은 고딕", sans-serif'}`;
+
+// 화면에 쓰는 글꼴로 글 폭을 재는 함수. 글꼴을 먼저 불러와야 다른 글꼴의 폭을 재지 않는다
+async function textMeasurer(sheet: GridSheet): Promise<MeasureText> {
+  const fonts = new Set<string>();
+  const styles = new Set<GridCell['style']>();
+  for (const row of sheet.cells) for (const cell of row) if (cell && cell.text !== '') styles.add(cell.style);
+  for (const style of styles) fonts.add(fontOf(style));
+  await Promise.all([...fonts].map((font) => document.fonts.load(font, '가A1')));
+  const context = document.createElement('canvas').getContext('2d');
+  if (!context) return (text, style) => text.length * (parseFloat(style['font-size']) || DEFAULT_FONT_PX);
+  // 기본값은 글자 폭을 반올림해서 화면보다 짧게 나올 때가 있다
+  context.textRendering = 'geometricPrecision';
+  let current = '';
+  return (text, style) => {
+    const font = fontOf(style);
+    if (font !== current) context.font = current = font;
+    return context.measureText(text).width;
+  };
+}
+
+export async function renderGrid(source: GridSheet, container: HTMLElement): Promise<HTMLElement> {
+  // 표를 나눠 그리는 큰 시트에서는 글에 맞춰 열을 넓히지 않는다
+  const starts = chunkStarts(source.cells);
+  const { colWidths, overhang } = layoutColumns(source, await textMeasurer(source), starts.length === 1);
+  const sheet: GridSheet = { ...source, colWidths };
   const section = document.createElement('section');
   section.className = 'sheet-page';
   if (sheet.sheet !== undefined) section.dataset.sheet = sheet.sheet;
@@ -96,24 +170,26 @@ export function renderGrid(sheet: GridSheet, container: HTMLElement): HTMLElemen
   const paper = document.createElement('div');
   paper.className = 'doc-page sheet-paper';
   paper.style.position = 'relative';
-  paper.style.width = `${sheet.colWidths.reduce((a, b) => a + b, 0)}px`;
+  const tableWidth = `${colWidths.reduce((a, b) => a + b, 0)}px`;
 
-  const starts = chunkStarts(sheet.cells);
   const cssOf = cssWriter();
   starts.forEach((from, i) => {
     const to = starts[i + 1] ?? sheet.cells.length;
-    const table = renderRows(sheet, from, to, cssOf, starts.length > 1);
+    const table = renderRows(sheet, from, to, cssOf, overhang);
+    // 표 폭을 정해 주면 브라우저가 글 길이에 맞춰 열을 바꾸지 않는다. 나눠 그린 표끼리도 열이 맞는다
+    table.style.width = tableWidth;
     if (starts.length === 1) {
+      table.style.marginRight = `${overhang}px`;
       paper.appendChild(table);
       return;
     }
-    // 줄이 수천 개면 표 전체를 배치하는 데 몇 초가 걸린다. 화면 밖 묶음은 브라우저가 배치를 미루게 한다.
-    // 묶음마다 다른 표라서, 열이 어긋나지 않게 표 폭을 정해 준다. 그러면 긴 글에 맞춰 열이 넓어지지 않는다
-    table.style.width = paper.style.width;
+    // 줄이 수천 개면 표 전체를 배치하는 데 몇 초가 걸린다. 화면 밖 묶음은 브라우저가 배치를 미루게 한다
     const chunk = document.createElement('div');
     chunk.className = 'sheet-chunk';
     const height = sheet.rowHeights.slice(from, to).reduce((sum, h) => sum + (h === 0 ? 0 : Math.max(h, MIN_ROW_HEIGHT)), 0);
-    chunk.style.containIntrinsicSize = `auto ${paper.style.width} auto ${height}px`;
+    chunk.style.containIntrinsicSize = `auto ${tableWidth} auto ${height}px`;
+    // 묶음 밖은 그려지지 않으므로 넘친 글이 쓸 폭을 묶음 안에 둔다
+    chunk.style.paddingRight = `${overhang}px`;
     chunk.appendChild(table);
     paper.appendChild(chunk);
   });
@@ -121,8 +197,15 @@ export function renderGrid(sheet: GridSheet, container: HTMLElement): HTMLElemen
   for (const img of sheet.images) {
     const el = document.createElement('img');
     el.src = img.src;
+    // 그림 왼쪽에 있는 열이 넓어진 만큼 그림도 옮긴다
+    let shift = 0;
+    let edge = 0;
+    source.colWidths.forEach((w, i) => {
+      edge += w;
+      if (edge <= img.left) shift += colWidths[i] - w;
+    });
     Object.assign(el.style, {
-      position: 'absolute', left: `${img.left}px`, top: `${img.top}px`,
+      position: 'absolute', left: `${img.left + shift}px`, top: `${img.top}px`,
       width: `${img.width}px`, height: `${img.height}px`,
     });
     paper.appendChild(el);
@@ -149,7 +232,7 @@ function cssWriter(): (style: GridCell['style']) => string {
 
 // from 부터 to 앞까지의 줄을 표 하나로 그린다
 function renderRows(
-  sheet: GridSheet, from: number, to: number, cssOf: (style: GridCell['style']) => string, spill: boolean,
+  sheet: GridSheet, from: number, to: number, cssOf: (style: GridCell['style']) => string, overhang: number,
 ): HTMLTableElement {
   const table = document.createElement('table');
   table.className = 'sheet-table';
@@ -164,6 +247,8 @@ function renderRows(
   sheet.cells.slice(from, to).forEach((row, i) => {
     const tr = document.createElement('tr');
     tr.style.height = `${sheet.rowHeights[from + i]}px`;
+    // 숨긴 줄. 높이만 0으로 주면 글 높이만큼 보인다
+    if (sheet.rowHeights[from + i] === 0) tr.style.visibility = 'collapse';
     row.forEach((cell, c) => {
       if (!cell) return;
       const td = document.createElement('td');
@@ -172,7 +257,7 @@ function renderRows(
       if (cell.rowSpan > 1) td.rowSpan = cell.rowSpan;
       if (cell.colSpan > 1) td.colSpan = cell.colSpan;
       td.style.cssText = cssOf(cell.style);
-      const room = spill ? spillWidth(row, c, sheet.colWidths) : 0;
+      const room = sheet.colWidths[c] === 0 ? 0 : spillWidth(row, c, sheet.colWidths, overhang);
       if (room > 0) {
         td.style.overflow = 'clip';
         td.style.setProperty('overflow-clip-margin', `${room}px`);

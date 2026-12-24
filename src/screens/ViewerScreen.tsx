@@ -2,8 +2,9 @@ import { Check, ChevronLeft, Pencil } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { currentBytes, type EditMode } from '@/app/edit-store';
 import { editStoreFor } from '@/app/edit-stores';
-import type { OpenDoc } from '@/app/store';
+import { useDocStore, type OpenDoc } from '@/app/store';
 import { CannotOpen } from '@/components/CannotOpen';
+import { RenameSheet } from '@/components/RenameSheet';
 import { Button } from '@/components/ui/button';
 import { renderersFor } from '@/engines/registry';
 import type { Renderer } from '@/engines/types';
@@ -25,14 +26,19 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
   const [status, setStatus] = useState<ViewStatus | null>(null);
   const onStatus = useCallback((s: ViewStatus) => setStatus(s), []);
   const contentRef = useRef<HTMLDivElement>(null);
+  const [renaming, setRenaming] = useState(false);
+  const closeRename = useCallback(() => setRenaming(false), []);
 
   // 뷰어는 문서마다 새로 만들어지므로(App 의 key) 형식, 스토어, 화면 조각이 한 뷰어 안에서 바뀌지 않는다
   const ui = doc.format ? EDITOR_UI[doc.format] : undefined;
   const edit = editStoreFor(doc.format)();
+  // 이름만 바뀌면 doc 은 새 객체지만 bytes 는 그대로다. 그때는 고치던 내용을 처음부터 다시 시작하지 않는다
+  const docRef = useRef(doc);
+  docRef.current = doc;
   useEffect(() => {
-    edit.begin(doc);
+    edit.begin(docRef.current);
     return edit.end;
-  }, [doc, edit.begin, edit.end]);
+  }, [doc.id, doc.bytes, edit.begin, edit.end]);
   const active = edit.session?.docId === doc.id;
   const bytes = (active && currentBytes(edit)) || doc.bytes;
   const editable = !!ui && ui.canEdit(renderer?.id) && status?.kind !== 'error';
@@ -47,7 +53,18 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
           <ChevronLeft className="size-7" />
           뒤로
         </Button>
-        <h1 className="min-w-0 flex-1 truncate text-lg font-medium">{doc.name}</h1>
+        <h1 className="h-full min-w-0 flex-1 text-lg font-medium">
+          {/* 점선 밑줄은 눌러서 바꿀 수 있다는 표시다 */}
+          <button
+            type="button"
+            aria-label={`${doc.name}, 이름 바꾸기`}
+            onClick={() => setRenaming(true)}
+            disabled={mode.kind === 'working'}
+            className="block h-full w-full truncate text-left underline decoration-neutral-400 decoration-dotted underline-offset-4 active:bg-neutral-100"
+          >
+            {doc.name}
+          </button>
+        </h1>
         {editable && (
           <Button
             type="button"
@@ -91,6 +108,11 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
       <WorkingOverlay mode={mode} />
       {ui && <ui.Dialog />}
       <LeaveDialog core={edit} />
+      <RenameSheet
+        name={renaming ? doc.name : null}
+        onSave={(name) => void useDocStore.getState().renameDocument(doc.id, name)}
+        onClose={closeRename}
+      />
     </div>
   );
 }

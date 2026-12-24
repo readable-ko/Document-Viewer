@@ -7,7 +7,7 @@ import { SampleList } from '@/dev/SampleList';
 export function HomeScreen() {
   const recents = useDocStore((s) => s.recents);
   const error = useDocStore((s) => s.notice);
-  const { openDocument, openRecent, loadRecents, removeRecent, setNotice: setError } = useDocStore.getState();
+  const { openDocument, openRecent, loadRecents, removeRecent, renameDocument, setNotice: setError } = useDocStore.getState();
 
   useEffect(() => {
     void loadRecents();
@@ -40,6 +40,7 @@ export function HomeScreen() {
               setError(null);
               openRecent(id).catch(fail);
             }}
+            onRename={(id, name) => void renameDocument(id, name)}
             onRemove={(id) => void removeRecent(id)}
           />
         </section>

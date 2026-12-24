@@ -5,7 +5,7 @@ import { detectFormat, type DocFormat } from '@/formats/detect';
 // 문서가 어디서 왔는지. 개발용 샘플은 거래처 문서라 브라우저에 사본을 남기지 않는다.
 export type DocSource = 'picker' | 'recent' | 'sample' | 'intent';
 
-export type OpenDoc = { id: string; name: string; format: DocFormat | null; bytes: Uint8Array; source: DocSource; draft?: Draft };
+export type OpenDoc = { id: string; name: string; format: DocFormat | null; bytes: Uint8Array; source: DocSource; draft?: Draft; renamed?: boolean };
 
 type DocState = {
   doc: OpenDoc | null;
@@ -17,7 +17,9 @@ type DocState = {
   openRecent: (id: string) => Promise<void>;
   closeDocument: () => void;
   // 고친 사본을 열지 않고 최근 문서에만 넣는다
-  addRecentCopy: (input: { name: string; bytes: Uint8Array }) => Promise<void>;
+  addRecentCopy: (input: { name: string; bytes: Uint8Array; renamed?: boolean }) => Promise<void>;
+  // 앱 안의 이름만 바꾼다. 열려 있는 문서면 화면과 보낼 이름도 함께 바뀐다
+  renameDocument: (id: string, name: string) => Promise<void>;
   // 고치다 만 내용을 보관한다. null 이면 지운다
   keepDraft: (id: string, draft: Draft | null) => Promise<void>;
   loadRecents: () => Promise<void>;
@@ -36,8 +38,9 @@ export const useDocStore = create<DocState>()((setState, getState) => ({
   async openDocument({ name, bytes, source }) {
     const id = await contentId(bytes);
     const format = detectFormat(bytes);
-    const draft = await recentStore.list().then((list) => list.find((m) => m.id === id)?.draft, () => undefined);
-    setState({ doc: { id, name, format, bytes, source, draft }, notice: null });
+    const known = await recentStore.list().then((list) => list.find((m) => m.id === id), () => undefined);
+    const renamed = known?.renamed;
+    setState({ doc: { id, name: renamed ? known.name : name, format, bytes, source, draft: known?.draft, renamed }, notice: null });
     // 뒤로 가기(안드로이드 뒤로 버튼 포함)로 첫 화면에 돌아오게 한다
     if (history.state?.screen !== 'viewer') history.pushState(VIEWER_STATE, '');
     if (source === 'sample') return;
@@ -65,10 +68,21 @@ export const useDocStore = create<DocState>()((setState, getState) => ({
     else setState({ doc: null });
   },
 
-  async addRecentCopy({ name, bytes }) {
+  async addRecentCopy({ name, bytes, renamed }) {
     const id = await contentId(bytes);
-    await recentStore.put({ id, name, format: detectFormat(bytes), size: bytes.byteLength, openedAt: Date.now() }, bytes);
+    await recentStore.put({ id, name, format: detectFormat(bytes), size: bytes.byteLength, openedAt: Date.now(), renamed, edited: true }, bytes);
     await getState().loadRecents();
+  },
+
+  async renameDocument(id, name) {
+    const { doc } = getState();
+    if (doc?.id === id) setState({ doc: { ...doc, name, renamed: true } });
+    try {
+      await recentStore.rename(id, name);
+      await getState().loadRecents();
+    } catch (e) {
+      console.warn('이름 저장 실패', e);
+    }
   },
 
   async keepDraft(id, draft) {

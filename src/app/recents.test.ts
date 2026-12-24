@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { upsertRecent, withDraft, type RecentMeta } from './recents.ts';
+import { upsertRecent, withDraft, withName, type RecentMeta } from './recents.ts';
 
 const meta = (id: string, size = 10, openedAt = 0): RecentMeta => ({ id, name: `${id}.pdf`, format: 'pdf', size, openedAt });
 
@@ -44,4 +44,23 @@ test('한도를 넘어도 고치다 만 문서는 지우지 않는다', () => {
 test('고치던 내용을 지우면 표시도 없어지고 다른 문서는 그대로다', () => {
   const list = withDraft(withDraft([meta('a'), meta('b')], 'a', [1]), 'b', [2]);
   assert.deepEqual(withDraft(list, 'a', null), [meta('a'), { ...meta('b'), draft: [2] }]);
+});
+
+test('바꾼 이름은 같은 파일을 다시 열어도 남는다', () => {
+  const list = withName([meta('a'), meta('b')], 'b', '새 이름.pdf');
+  assert.deepEqual(list[1], { ...meta('b'), name: '새 이름.pdf', renamed: true });
+  const { keep } = upsertRecent(list, meta('b', 10, 99));
+  assert.deepEqual(keep[0], { ...meta('b', 10, 99), name: '새 이름.pdf', renamed: true });
+});
+
+test('고친 문서 표시는 다시 열어도 남는다', () => {
+  const { keep } = upsertRecent([{ ...meta('a'), edited: true }], meta('a', 10, 99));
+  assert.equal(keep[0].edited, true);
+});
+
+test('이름을 바꿔도 순서, 연 시각, 고치던 내용은 그대로다', () => {
+  const list = withDraft([meta('a', 10, 5), meta('b', 10, 3)], 'b', ['고침']);
+  assert.deepEqual(withName(list, 'b', '새 이름.pdf'), [meta('a', 10, 5), { ...meta('b', 10, 3), draft: ['고침'], name: '새 이름.pdf', renamed: true }]);
+  // 목록에 없는 문서면 그대로 둔다
+  assert.deepEqual(withName(list, 'x', '새 이름.pdf'), list);
 });

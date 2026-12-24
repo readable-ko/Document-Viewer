@@ -14,6 +14,8 @@ export type RecentMeta = {
   size: number;
   openedAt: number;
   draft?: Draft; // 고치다 만 내용. 저장하거나 버리면 없어진다
+  renamed?: boolean; // name 이 사용자가 앱에서 지은 이름인지. 같은 파일을 다시 받아도 이 이름을 쓴다
+  edited?: boolean; // 앱에서 고쳐 저장한 사본인지. 원본과 이름이 같을 수 있어서 목록에 표시한다
 };
 
 // 지금은 브라우저 IndexedDB에 둔다. 안드로이드 앱으로 묶을 때 저장 위치를 바꿔 끼울 수 있게 틀만 정해 둔다.
@@ -22,6 +24,7 @@ export interface RecentStore {
   put(meta: RecentMeta, bytes: Uint8Array): Promise<void>;
   bytes(id: string): Promise<Uint8Array | undefined>;
   setDraft(id: string, draft: Draft | null): Promise<void>; // 목록에 없는 문서면 아무것도 하지 않는다
+  rename(id: string, name: string): Promise<void>; // 목록에 없는 문서면 아무것도 하지 않는다
   remove(id: string): Promise<void>;
 }
 
@@ -33,8 +36,14 @@ export function upsertRecent(
   meta: RecentMeta,
   limits = RECENT_LIMITS,
 ): { keep: RecentMeta[]; drop: RecentMeta[] } {
-  const draft = list.find((m) => m.id === meta.id)?.draft;
-  const merged = [draft ? { ...meta, draft } : meta, ...list.filter((m) => m.id !== meta.id)];
+  const known = list.find((m) => m.id === meta.id);
+  const first: RecentMeta = {
+    ...meta,
+    ...(known?.draft && { draft: known.draft }),
+    ...(known?.edited && { edited: true }),
+    ...(known?.renamed && { name: known.name, renamed: true }),
+  };
+  const merged = [first, ...list.filter((m) => m.id !== meta.id)];
   const keep: RecentMeta[] = [];
   const drop: RecentMeta[] = [];
   let total = 0;
@@ -56,6 +65,9 @@ export function withDraft(list: RecentMeta[], id: string, draft: Draft | null): 
     return draft ? { ...rest, draft } : rest;
   });
 }
+
+export const withName = (list: RecentMeta[], id: string, name: string): RecentMeta[] =>
+  list.map((m) => (m.id === id ? { ...m, name, renamed: true } : m));
 
 export async function contentId(bytes: Uint8Array): Promise<string> {
   // crypto.subtle은 https나 localhost에서만 있다. 없으면 같은 파일 합치기만 포기한다
@@ -91,6 +103,9 @@ export function indexedDbRecentStore(): RecentStore {
     },
     setDraft(id, draft) {
       return change((list) => withDraft(list, id, draft));
+    },
+    rename(id, name) {
+      return change((list) => withName(list, id, name));
     },
     async remove(id) {
       await change((list) => list.filter((m) => m.id !== id));
