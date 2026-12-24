@@ -120,6 +120,22 @@ test('같은 이름과 값인데 빠진 칸은 골라야 함께 바뀐다', asyn
   await expect(cell(page, '을지', 'C2')).toHaveText('241000');
 });
 
+test('바뀔 곳이 많아도 버튼이 보이고, 목록은 안에서 스크롤된다', async ({ page }) => {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('을지').addRows(Array.from({ length: 14 }, () => ['제관공', 4, 241000]));
+  const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+  await fakeAi(page, [answer(Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`C${i + 1}`, '246000'])))]);
+  await openAsk(page, 'tmp-노무비.xlsx', bytes);
+  await ask(page, '제관공 단가 5천원 올려줘');
+  await expect(changes(page)).toHaveCount(12);
+  await expect(changes(page, '더 있는 칸')).toHaveCount(2);
+  await expect(button(page, '12곳 바꾸기')).toBeInViewport({ ratio: 1 });
+  await page.getByRole('checkbox').check();
+  await expect(changes(page, '더 있는 칸').last()).toBeInViewport();
+  await button(page, '14곳 바꾸기').click();
+  await expect(cell(page, '을지', 'C14')).toHaveText('246000');
+});
+
 test('AI 가 되물으면 보여 주고, 말로 덧붙여 다시 보낸다', async ({ page }) => {
   const phone = await fakeAi(page, [answer({}, '수량인가요, 단가인가요?'), answer({ '1!B2': '7' })], { heard: '수량이야' });
   await openAsk(page);

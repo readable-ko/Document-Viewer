@@ -14,13 +14,14 @@ const EXTRA_ROWS = 20;
 const EXTRA_COLS = 3;
 
 type Box = { from: { r: number; c: number }; to: { r: number; c: number } };
-type Page = { name: string; hiddenRows: Set<number>; hiddenCols: ListedSheet['hiddenCols']; merges: Box[]; end: { r: number; c: number }; filled: Set<string>; labels: Map<number, { cell: string; text: string }> };
+type Page = { name: string; hiddenRows: Set<number>; hiddenCols: ListedSheet['hiddenCols']; merges: Box[]; printArea?: Box; end: { r: number; c: number }; filled: Set<string>; labels: Map<number, { cell: string; text: string }> };
 
 // 줄의 이름(첫 글자 칸)과 그 줄에서 고칠 수 있는 칸 하나
 type Item = { id: string; label: string; before: string; column: string };
 // 이름 앞의 "①", "(1)", "2.", "가." 같은 번호와 띄어쓰기를 뺀다. 번호는 줄마다 달라서 같은 이름을 찾는 데 방해가 된다
 const nameOf = (text: string) => text.replace(/^(?:\s|[\u2460-\u24ff]|\(?\d+[.)]|[가나다라마바사아자차카타파하][.)](?=\s))+/, '').replace(/\s+/g, '');
 
+const inBox = ({ from, to }: Box, r: number, c: number) => r >= from.r && r <= to.r && c >= from.c && c <= to.c;
 const isHiddenCol = (cols: ListedSheet['hiddenCols'], c: number) => cols.some((x) => c >= x.from && c <= x.to);
 
 function toBox(ref: string): Box {
@@ -28,7 +29,7 @@ function toBox(ref: string): Box {
   return { from: decodeCell(a), to: decodeCell(b) };
 }
 
-// 숨긴 시트, 줄, 열은 빼고 보낸다. 사용자가 보지 못하는 원가 같은 값이 새어 나가거나 모르게 바뀌면 안 된다
+// 숨긴 시트, 줄, 열과 인쇄 영역 바깥은 빼고 보낸다. 사용자가 보지 못하는 원가 같은 값이 새어 나가거나 모르게 바뀌면 안 된다
 // 시트가 하나면 번호를 쓰지 않고, 여럿이면 칸마다 붙인다. 시트 이름 옆에만 적으면 AI 가 번호를 틀리거나 빼먹는다(2026-12-24 시험)
 export async function outlineSheets(bytes: Uint8Array): Promise<Outline<CellEdit>> {
   const visible = (await listSheets(bytes)).filter((sheet) => !sheet.hidden);
@@ -38,7 +39,7 @@ export async function outlineSheets(bytes: Uint8Array): Promise<Outline<CellEdit
   const items: Item[] = [];
   for (const sheet of visible) {
     const page: Page = {
-      name: sheet.name, hiddenRows: new Set(), hiddenCols: sheet.hiddenCols, merges: sheet.merges.map(toBox), end: { r: 0, c: 0 }, filled: new Set(), labels: new Map(),
+      name: sheet.name, hiddenRows: new Set(), hiddenCols: sheet.hiddenCols, merges: sheet.merges.map(toBox), printArea: sheet.printArea ? toBox(sheet.printArea) : undefined, end: { r: 0, c: 0 }, filled: new Set(), labels: new Map(),
     };
     pages.push(page);
     const prefix = single ? '' : `${pages.length}!`;
@@ -51,7 +52,7 @@ export async function outlineSheets(bytes: Uint8Array): Promise<Outline<CellEdit
         const { r, c } = decodeCell(cell);
         page.end = { r: Math.max(page.end.r, r), c: Math.max(page.end.c, c) };
         page.filled.add(cell);
-        if (hidden || isHiddenCol(sheet.hiddenCols, c)) continue;
+        if (hidden || isHiddenCol(sheet.hiddenCols, c) || (page.printArea && !inBox(page.printArea, r, c))) continue;
         const text = inputText(input, date);
         shown.push(`${prefix}${cell}${formula ? '=' : ':'}${toLine(text).replaceAll('\t', ' ')}`);
         if (!label && input.kind === 'text') {
@@ -74,9 +75,10 @@ export async function outlineSheets(bytes: Uint8Array): Promise<Outline<CellEdit
     const { r, c } = decodeCell(cell);
     if (r > page.end.r + EXTRA_ROWS || c > page.end.c + EXTRA_COLS) return NO_SUCH_SPOT;
     if (page.hiddenRows.has(r) || isHiddenCol(page.hiddenCols, c)) return { editable: false, reason: '숨겨진 칸이에요' };
+    if (page.printArea && !inBox(page.printArea, r, c)) return { editable: false, reason: '인쇄 영역 밖이라 화면에 보이지 않는 칸이에요' };
 
     // 합친 칸은 왼쪽 위 칸의 값만 보인다. 그 칸이 비어 있으면 거기에 넣고, 차 있으면 덮어쓰지 않는다
-    const merged = page.merges.find(({ from, to }) => r >= from.r && r <= to.r && c >= from.c && c <= to.c);
+    const merged = page.merges.find((box) => inBox(box, r, c));
     if (merged) {
       const head = `${encodeCol(merged.from.c)}${merged.from.r + 1}`;
       if (head !== cell && page.filled.has(head)) return { editable: false, reason: `${head} 와 합친 칸이에요` };

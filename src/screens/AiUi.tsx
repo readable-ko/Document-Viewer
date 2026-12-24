@@ -71,7 +71,7 @@ function Consent({ onAgree, onClose }: { onAgree: () => void; onClose: () => voi
       </DialogDescription>
       <ul className="list-disc space-y-2 pl-6 text-lg leading-relaxed">
         <li>문서에 적힌 이름, 전화번호, 금액도 함께 가요.</li>
-        <li>파일과 그림, 엑셀에서 숨긴 칸은 보내지 않아요.</li>
+        <li>파일과 그림, 화면에 보이지 않는 엑셀 칸은 보내지 않아요.</li>
         <li>밖으로 내보내면 안 되는 문서에는 쓰지 마세요.</li>
       </ul>
       <div className="grid grid-cols-2 gap-3">

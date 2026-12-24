@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import {
   DELETED_SLIDE, LONG_REMARK, LONG_TITLE, MASTER_PROMPT, MASTER_TEXT, makeBigWorkbook, makePdf, makePptx, makeWorkbook, testdata,
 } from '../../tools/make-test-docs.ts';
@@ -9,6 +10,17 @@ test.describe('형식마다 열린다', () => {
     await openFile(page, 'tmp.xlsx', await makeWorkbook());
     await expect(cell(page, '견적', 'B4')).toHaveText('4,500');
     await expect(button(page, '1 / 9시트, 바로 가기')).toBeVisible();
+  });
+
+  test('인쇄 영역이 둘인 엑셀은 첫 영역을 보여 준다', async ({ page }) => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('견적');
+    ws.addRows([['철판', 3, 4, '바깥'], ['볼트', 5, 6, '바깥']]);
+    ws.getCell('A1').font = { bold: true };
+    ws.pageSetup.printArea = 'A1:B2&&C1:C2';
+    await openFile(page, 'tmp.xlsx', new Uint8Array(await wb.xlsx.writeBuffer()));
+    await expect(cell(page, '견적', 'A1')).toHaveCSS('font-weight', '700');
+    await expect(cell(page, '견적', 'C1')).toHaveCount(0);
   });
 
   test('옛 엑셀(.xls)도 서식까지 보인다', async ({ page }) => {

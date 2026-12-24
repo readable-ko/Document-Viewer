@@ -47,6 +47,7 @@ export type ListedSheet = {
   rows: { row: number; hidden: boolean; cells: ListedCell[] }[]; // row 는 1부터 센다
   hiddenCols: { from: number; to: number }[]; // 0부터 센 열 번호. 끝도 들어간다
   merges: string[]; // "A1:C2"
+  printArea?: string; // 있으면 뷰어가 이 범위만 보여 준다
 };
 
 // 열어 둔 통합문서. 시트 이름으로 시트 XML 경로를 찾는다
@@ -54,7 +55,7 @@ type Book = {
   zip: JSZip;
   workbookPath: string;
   workbookXml: string;
-  sheets: { name: string; path: string; hidden: boolean }[]; // 엑셀에 보이는 순서
+  sheets: { name: string; path: string; hidden: boolean; index: number }[]; // 엑셀에 보이는 순서. index 는 차트 시트까지 센 번호다
   sheetPaths: Map<string, string>; // 소문자 시트 이름 -> zip 안 경로
   names: DefinedName[];
 };
@@ -65,12 +66,12 @@ async function openBook(bytes: Uint8Array): Promise<Book> {
   const rels = new Map((await readRelationships(zip, workbookPath)).map((r) => [r.id, r]));
 
   const sheets: Book['sheets'] = [];
-  for (const m of workbookXml.matchAll(/<sheet\b[^>]*?\/?>/g)) {
+  for (const [index, m] of [...workbookXml.matchAll(/<sheet\b[^>]*?\/?>/g)].entries()) {
     const name = attr(m[0], 'name');
     const rid = /\s[\w]+:id="([^"]*)"/.exec(m[0])?.[1];
     const rel = rid ? rels.get(rid) : undefined;
     if (!name || !rel || !rel.type.endsWith('/worksheet')) continue;
-    sheets.push({ name, path: rel.target, hidden: (attr(m[0], 'state') ?? 'visible') !== 'visible' });
+    sheets.push({ name, path: rel.target, hidden: (attr(m[0], 'state') ?? 'visible') !== 'visible', index });
   }
   const sheetPaths = new Map(sheets.map((s) => [s.name.toLowerCase(), s.path]));
   const names: DefinedName[] = [];
@@ -147,7 +148,7 @@ export async function listSheets(bytes: Uint8Array): Promise<ListedSheet[]> {
   };
 
   const listed: ListedSheet[] = [];
-  for (const { name, path, hidden } of book.sheets) {
+  for (const { name, path, hidden, index } of book.sheets) {
     const sheet = parseSheet(await readPart(book.zip, path));
     const rows: ListedSheet['rows'] = [];
     for (const { row, hidden: hiddenRow, cells } of filledCells(sheet)) {
@@ -159,9 +160,16 @@ export async function listSheets(bytes: Uint8Array): Promise<ListedSheet[]> {
       }
       if (out.length > 0) rows.push({ row, hidden: hiddenRow, cells: out });
     }
-    listed.push({ name, hidden, rows, hiddenCols: hiddenColumns(sheet), merges: mergedRanges(sheet) });
+    listed.push({ name, hidden, rows, hiddenCols: hiddenColumns(sheet), merges: mergedRanges(sheet), printArea: printArea(book, index) });
   }
   return listed;
+}
+
+// 인쇄 영역이 여럿이면 뷰어(exceljs.ts)처럼 첫 번째만 쓴다
+function printArea(book: Book, sheetIndex: number): string | undefined {
+  const ref = book.names.find((n) => n.name === '_xlnm.Print_Area' && n.localSheetId === sheetIndex)?.ref;
+  const m = /!\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?/.exec(ref ?? '');
+  return m ? `${m[1]}${m[2]}:${m[3] ?? m[1]}${m[4] ?? m[2]}` : undefined;
 }
 
 // 숫자가 아닌 값의 글자

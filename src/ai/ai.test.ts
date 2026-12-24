@@ -118,6 +118,18 @@ for (const [name, id, text] of [
   });
 }
 
+test('인쇄 영역 바깥의 칸은 화면에 보이지 않으므로 보내지도 고치지도 않는다', async () => {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('표지').addRow(['표지']);
+  const ws = wb.addWorksheet('견적');
+  ws.addRows([['철판', 1500, null, '원가 900'], ['볼트', 200], ['메모: 마진 30%']]);
+  ws.pageSetup.printArea = 'A1:C2';
+  const outline = await outlineSheets(new Uint8Array(await wb.xlsx.writeBuffer()));
+  assert.equal(outline.text, '[1] 표지\n1!A1:표지\n[2] 견적\n2!A1:철판\t2!B1:1500\n2!A2:볼트\t2!B2:200');
+  for (const id of ['2!D1', '2!A3', '2!A4']) assert.equal((await checkAnswer(answer({ [id]: '1' }), outline)).kind, 'rejected');
+  assert.equal((await checkAnswer(answer({ '2!C1': '새 글' }), outline)).kind, 'changes');
+});
+
 test('숫자 칸에 말을 넣을 수 있고, 합계에서 빠질 수 있다고 알린다', async () => {
   const checked = await checkAnswer(answer({ '1!C2': '협의', '1!B2': '5' }), sheets);
   assert.equal(checked.kind, 'changes');

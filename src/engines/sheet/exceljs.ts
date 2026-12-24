@@ -130,7 +130,7 @@ function sheetToGrid(
   wb: ExcelJS.Workbook, ws: ExcelJS.Worksheet, formatted: XLSX.WorkSheet | undefined, notes: string[],
 ): GridSheet {
   // 인쇄 영역이 있으면 그 범위만 종이처럼 보여 준다. 견적서 같은 양식은 이게 원래 모양이다.
-  const printArea = ws.pageSetup.printArea?.split(',')[0];
+  const printArea = ws.pageSetup.printArea?.split(/,|&&/)[0]; // ExcelJS 는 여러 영역을 && 로 잇는다
   const dim = ws.dimensions;
   const range = printArea
     ? decodeRange(printArea)
