@@ -36,6 +36,46 @@ test('옛 엑셀(.xls)을 고치면 서식을 지킨 xlsx 사본이 나간다', 
   expect(wb.getWorksheet('을지')?.getCell('C2').border.left?.style).toBe('thin');
 });
 
+// 문서가 화면에 다 들어와도 맨 아랫줄은 떠 있는 버튼 밑에 깔린다. 밀어 올려서 누를 수 있어야 한다
+for (const { name, rootFont } of [{ name: '버튼이 한 줄일 때', rootFont: 16 }, { name: '글자가 커서 버튼이 두 줄일 때', rootFont: 24 }]) {
+  test(`떠 있는 버튼에 가린 칸도 밀어 올려 누를 수 있다 (${name})`, async ({ page }) => {
+    await openFile(page, 'tmp.xls', makeXls());
+    await page.evaluate((px) => { document.documentElement.style.fontSize = `${px}px`; }, rootFont);
+    await button(page, '고치기').click();
+    await expect(page.getByText('바꿀 칸을 누르세요')).toBeVisible();
+    const last = cell(page, '을지', 'A5');
+    // 마지막 품명 칸이 왼쪽 아래 버튼과 겹치도록 화면 높이를 맞춘다
+    const [cellBox, badge] = [await last.boundingBox(), await button(page, '1 / 2시트, 바로 가기').boundingBox()];
+    if (!cellBox || !badge) throw new Error('칸이나 버튼이 보이지 않음');
+    const size = page.viewportSize()!;
+    const shift = badge.y + badge.height / 2 - (cellBox.y + cellBox.height / 2);
+    await page.setViewportSize({ width: size.width, height: Math.round(size.height - shift) });
+    const covered = () => last.evaluate((td) => {
+      const box = td.getBoundingClientRect();
+      return !td.contains(document.elementFromPoint(box.left + 40, box.top + box.height / 2));
+    });
+    await expect.poll(covered).toBe(true);
+    await page.locator('.doc-scroller').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    expect(await covered()).toBe(false);
+    await editCell(page, last, '보통인부');
+    await expect(last).toHaveText('보통인부');
+  });
+}
+
+test('글자를 크게 해도 고치기 아래 띠의 버튼 글자가 잘리지 않는다', async ({ page }) => {
+  await startEditing(page);
+  await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+  for (const name of ['되돌리기', '저장해서 보내기', 'AI에게 말로 고치기']) {
+    const overflow = await button(page, name).evaluate((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      const [inner, outer] = [text.getBoundingClientRect(), el.getBoundingClientRect()];
+      return Math.max(outer.left - inner.left, inner.right - outer.right, outer.top - inner.top, inner.bottom - outer.bottom);
+    });
+    expect(overflow, name).toBeLessThanOrEqual(0);
+  }
+});
+
 test('옛 엑셀에 있던 그림이 사본에 빠지면 보내기 전에 알려 준다', async ({ page }) => {
   await openFile(page, 'tmp.xls', makeXls({ picture: true }));
   await button(page, '고치기').click();

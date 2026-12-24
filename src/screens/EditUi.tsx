@@ -51,14 +51,14 @@ export function EditBar({ core, summary }: { core: EditCore; summary: ReactNode 
       <div className="grid grid-cols-2 gap-2">
         <Button
           type="button" variant="outline" disabled={busy || core.steps.length === 0} onClick={() => void core.undo()}
-          className="h-14 gap-1 px-1 text-lg"
+          className="h-auto min-h-14 gap-1 px-1 py-1 text-lg whitespace-normal"
         >
           <Undo2 className="size-5" />
           되돌리기
         </Button>
         <Button
           type="button" disabled={busy || !core.result} onClick={() => void core.saveAndShare()}
-          className="h-14 gap-1 px-1 text-lg"
+          className="h-auto min-h-14 gap-1 px-1 py-1 text-lg whitespace-normal"
         >
           <Send className="size-5" />
           저장해서 보내기

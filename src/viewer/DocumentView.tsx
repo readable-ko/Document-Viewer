@@ -33,6 +33,7 @@ export function DocumentView({ bytes, renderer, onStatus, doubleTapZoom = true }
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<ViewStatus>({ kind: 'rendering' });
   const [page, setPage] = useState(0);
   const [jumping, setJumping] = useState(false);
@@ -110,6 +111,19 @@ export function DocumentView({ bytes, renderer, onStatus, doubleTapZoom = true }
     };
   }, [bytes, renderer]);
 
+  // 떠 있는 버튼에 가린 곳도 밀어 올려 누를 수 있게, 문서 아래에 버튼 높이만큼 자리를 둔다.
+  // 글자 크기에 따라 버튼이 두 줄이 되기도 해서 높이를 잰다
+  useEffect(() => {
+    const stage = stageRef.current;
+    const controls = controlsRef.current;
+    if (!stage || !controls || status.kind !== 'done') return;
+    const observer = new ResizeObserver(() => {
+      stage.style.paddingBottom = `${controls.offsetHeight}px`;
+    });
+    observer.observe(controls);
+    return () => observer.disconnect();
+  }, [status.kind]);
+
   // 지금 보는 쪽 번호
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -164,7 +178,7 @@ export function DocumentView({ bytes, renderer, onStatus, doubleTapZoom = true }
       )}
 
       {status.kind === 'done' && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-3">
+        <div ref={controlsRef} className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-3">
           {status.pageCount > 1 ? (
             <Button
               type="button"
