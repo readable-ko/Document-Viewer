@@ -60,6 +60,8 @@ test.describe('형식마다 열린다', () => {
     // 캔버스에 글자가 그려졌는지 검은 점으로 본다
     await expect.poll(() => page.locator('.doc-content canvas').first().evaluate((el) => {
       const canvas = el as HTMLCanvasElement;
+      // 배율에 맞춰 다시 그리면 앞의 캔버스는 크기가 0이 된다. 그때 읽었으면 다음 번에 새 캔버스를 읽는다
+      if (canvas.width === 0) return 0;
       const data = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data ?? [];
       let dark = 0;
       for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && data[i] < 80) dark++;
