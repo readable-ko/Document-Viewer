@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fillChartTitle, fillDefaultTextStyle, markBackgroundShapes, oleToPictures } from './pptx-xml.ts';
+import { fillChartTitle, fillDefaultTextStyle, markBackgroundShapes, oleToPictures, slidePaths } from './pptx-xml.ts';
 
 const pic = '<p:pic><p:blipFill><a:blip r:embed="rId3"/></p:blipFill></p:pic>';
 const frame = (uri: string, inner: string) =>
@@ -54,4 +54,14 @@ test('마스터의 선은 보통 도형으로 바꾼다', () => {
   assert.equal(
     markBackgroundShapes('<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="3" name="선"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr/></p:cxnSp>'),
     '<p:sp><p:nvSpPr><p:cNvPr id="3" name="선"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr><p:spPr/></p:sp>');
+});
+
+test('슬라이드 파일을 번호가 아니라 발표 목록의 순서로 늘어놓는다', () => {
+  const rels = '<Relationships><Relationship Target="slides/slide1.xml" Id="rId2"/><Relationship Id="rId12" Target="/ppt/slides/slide10.xml"/>'
+    + '<Relationship Id="rId4" Target="slides/slide2.xml"/></Relationships>';
+  // slide2 는 목록에 없다. 구역 정보의 p14:sldId 는 발표 목록이 아니다
+  const list = '<p:sldIdLst><p:sldId id="300" r:id="rId12"/><p:sldId r:id="rId2" id="256"/></p:sldIdLst>'
+    + '<p14:sldIdLst><p14:sldId id="256"/></p14:sldIdLst>';
+  assert.deepEqual(slidePaths(list, rels), ['ppt/slides/slide10.xml', 'ppt/slides/slide1.xml']);
+  assert.deepEqual(slidePaths('<p:presentation/>', rels), []);
 });

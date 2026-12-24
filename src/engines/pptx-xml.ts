@@ -54,3 +54,14 @@ export function markBackgroundShapes(masterXml: string): string {
       return `<p:nvPr${rest.includes('<p:ph') ? '' : ' userDrawn="1"'}${others}${rest}`;
     });
 }
+
+// 발표 순서대로 늘어놓은 슬라이드 파일 경로. pptx-preview 는 이 목록을 보지 않고 파일 번호 순서로 그린다
+export function slidePaths(presentationXml: string, relsXml: string): string[] {
+  const targets = new Map((relsXml.match(/<Relationship\b[^>]*>/g) ?? []).map((rel) => [attr(rel, 'Id'), attr(rel, 'Target')]));
+  return (presentationXml.match(/<p:sldId\b[^>]*>/g) ?? []).map((slide) => {
+    const target = targets.get(attr(slide, 'r:id')) ?? '';
+    return target.startsWith('/') ? target.slice(1) : `ppt/${target}`;
+  });
+}
+
+const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
