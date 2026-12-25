@@ -161,11 +161,16 @@ test('열 수 없는 파일은 까닭을 알려 준다', async ({ page }) => {
 });
 
 // HTML 을 여는 창은 안드로이드에만 있다. 그 창은 tools/check-html.ts 가 본다
-test('HTML 은 브라우저에서 열지 않고 최근 문서에만 남긴다', async ({ page }) => {
+test('HTML 은 브라우저에서 열지 않고 최근 문서에만 남긴다. 목록에서 눌러도 같다', async ({ page }) => {
   await pickFile(page, 'tmp-보안.html', makeSecureHtml());
   await expect(page.getByText('HTML 문서는 휴대폰 앱에서만 열려요')).toBeVisible();
   await expect(button(page, '파일 열기')).toBeVisible();
   await expect(row(page, 'tmp-보안.html')).toContainText('HTML');
+  await page.reload();
+  await expect(page.getByText('HTML 문서는 휴대폰 앱에서만 열려요')).toBeHidden();
+  await row(page, 'tmp-보안.html').getByRole('button').first().click();
+  await expect(page.getByText('HTML 문서는 휴대폰 앱에서만 열려요')).toBeVisible();
+  await expect(button(page, '파일 열기')).toBeVisible();
 });
 
 // 앱 빌드의 Content-Security-Policy 를 본다. 개발 서버에는 이 설정이 없다

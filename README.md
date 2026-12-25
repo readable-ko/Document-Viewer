@@ -16,7 +16,7 @@
 | PPT | `.pptx` | [pptx-preview](https://www.npmjs.com/package/pptx-preview), EMF 그림은 [emf-converter](https://www.npmjs.com/package/emf-converter) |
 | HTML | `.html`, `.htm` | 안드로이드 WebView. 인터넷 권한을 뺀 별도 프로세스에서 엶 |
 
-`.hwpx`는 rhwp에 연결해 두었지만 실제 샘플이 없어서, 한컴으로 만든 시험 문서 하나로만 열어 봤습니다. 워드 97-2003 형식(`.doc`)과 PowerPoint 97-2003 형식(`.ppt`)은 열지 못합니다. 암호가 걸린 문서도 열지 못하고, 암호 때문이라고 알려 줍니다. HTML은 안드로이드 11부터 열립니다.
+`.hwpx`는 rhwp에 연결해 두었지만 실제 샘플이 없어서, 한컴으로 만든 시험 문서 하나로만 열어 봤습니다. 워드 97-2003 형식(`.doc`)과 PowerPoint 97-2003 형식(`.ppt`)은 열지 못합니다. 암호가 걸린 문서도 열지 못하고, 암호 때문이라고 알려 줍니다. HTML은 인터넷이 막히는지 확인된 휴대폰에서만 열립니다. 안드로이드 11부터 될 것으로 보지만, 확인한 것은 안드로이드 17 에뮬레이터 하나입니다.
 
 ## 기능
 
