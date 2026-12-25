@@ -2,7 +2,7 @@
 // 안드로이드 앱들이 HWP 등에 MIME을 제각각 붙여 보내기 때문이다.
 import { cfbRootNames } from '../engines/cfb.ts';
 
-export type DocFormat = 'hwp' | 'hwpx' | 'pdf' | 'docx' | 'doc' | 'xlsx' | 'xls' | 'pptx' | 'ppt';
+export type DocFormat = 'hwp' | 'hwpx' | 'pdf' | 'docx' | 'doc' | 'xlsx' | 'xls' | 'pptx' | 'ppt' | 'html';
 
 const startsWith = (bytes: Uint8Array, sig: number[]) => sig.every((b, i) => bytes[i] === b);
 
@@ -47,9 +47,24 @@ function detectOle(bytes: Uint8Array): DocFormat | null {
   return null;
 }
 
+// 브라우저가 HTML 로 알아보는 첫 태그들(WHATWG MIME Sniffing). meta 는 거기 없지만 국내 ERP 가 엑셀이라며 내보내는 표가 그렇게 시작한다
+const HTML_START = /^<(?:!doctype html|html|head|script|iframe|h1|div|font|table|a|style|title|b|body|br|p|meta)[\s>]/i;
+
+function isHtml(bytes: Uint8Array): boolean {
+  const utf16 = startsWith(bytes, [0xff, 0xfe]) ? 'utf-16le' : startsWith(bytes, [0xfe, 0xff]) ? 'utf-16be' : null;
+  // 태그는 ASCII 라서 EUC-KR 문서도 UTF-8 로 풀어 찾을 수 있다. BOM 은 TextDecoder 가 뺀다
+  let text = new TextDecoder(utf16 ?? 'utf-8').decode(bytes.subarray(0, 64 * 1024));
+  for (let before = ''; before !== text;) {
+    before = text;
+    text = text.trimStart().replace(/^(?:<!--[^]*?-->|<\?xml\s[^]*?\?>)/i, '');
+  }
+  return HTML_START.test(text);
+}
+
 export function detectFormat(bytes: Uint8Array): DocFormat | null {
   if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46])) return 'pdf';
   if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return detectZip(bytes);
   if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0])) return detectOle(bytes);
+  if (isHtml(bytes)) return 'html';
   return null;
 }

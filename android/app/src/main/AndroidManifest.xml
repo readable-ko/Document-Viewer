@@ -10,6 +10,15 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- 받은 HTML 을 여는 프로세스에서는 인터넷 권한을 뺀다. 문서가 어떤 방법을 써도 바깥으로 나갈 수 없다.
+             듣지 않는 휴대폰이 있을 수 있어서 HtmlActivity 가 정말 막혔는지 보고 연다 -->
+        <processes>
+            <process android:process="${applicationId}" />
+            <process android:process=":html">
+                <deny-permission android:name="android.permission.INTERNET" />
+            </process>
+        </processes>
+
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
@@ -38,6 +47,8 @@
                 <data android:mimeType="application/vnd.ms-excel" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="application/xhtml+xml" />
                 <!-- 한글은 앱마다 MIME이 제각각이다 -->
                 <data android:mimeType="application/x-hwp" />
                 <data android:mimeType="application/hwp" />
@@ -50,6 +61,20 @@
             </intent-filter>
 
         </activity>
+
+        <activity
+            android:name=".HtmlActivity"
+            android:process=":html"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:theme="@style/AppTheme.Html"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <!-- HTML 이 부르는 바깥 주소 가운데 허락한 것만 앱 프로세스가 대신 받아 건넨다 -->
+        <provider
+            android:name=".HtmlFetchProvider"
+            android:authorities="${applicationId}.htmlfetch"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

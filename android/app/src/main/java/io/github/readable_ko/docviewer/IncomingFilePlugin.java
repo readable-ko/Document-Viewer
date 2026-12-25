@@ -2,6 +2,7 @@ package io.github.readable_ko.docviewer;
 
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -61,9 +62,7 @@ public class IncomingFilePlugin extends Plugin {
         JSObject event = new JSObject();
         try {
             String name = displayName(uri);
-            File dir = new File(getContext().getCacheDir(), "incoming");
-            clear(dir);
-            if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("캐시 폴더를 만들 수 없음");
+            File dir = emptyCacheFolder(getContext(), "incoming");
             File out = new File(dir, System.currentTimeMillis() + "-" + safe(name));
             ContentResolver resolver = getContext().getContentResolver();
             try (InputStream in = resolver.openInputStream(uri); OutputStream os = new FileOutputStream(out)) {
@@ -97,9 +96,7 @@ public class IncomingFilePlugin extends Plugin {
         }
         io.execute(() -> {
             try {
-                File dir = new File(getContext().getCacheDir(), "shared");
-                clear(dir);
-                if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("캐시 폴더를 만들 수 없음");
+                File dir = emptyCacheFolder(getContext(), "shared");
                 File out = new File(dir, safe(name));
                 try (OutputStream os = new FileOutputStream(out)) {
                     os.write(Base64.decode(base64, Base64.DEFAULT));
@@ -148,11 +145,15 @@ public class IncomingFilePlugin extends Plugin {
     }
 
     // 지난번 파일은 지운다. 받은 사본은 앱이 최근 문서용으로 따로 저장하고, 보낸 사본은 공유가 끝나면 쓸 일이 없다
-    private static void clear(File dir) {
+    static File emptyCacheFolder(Context context, String name) {
+        File dir = new File(context.getCacheDir(), name);
         File[] files = dir.listFiles();
-        if (files == null) return;
-        for (File f : files) {
-            if (!f.delete()) f.deleteOnExit();
+        if (files != null) {
+            for (File f : files) {
+                if (!f.delete()) f.deleteOnExit();
+            }
         }
+        if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("캐시 폴더를 만들 수 없음");
+        return dir;
     }
 }

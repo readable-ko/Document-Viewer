@@ -2,8 +2,9 @@ import ExcelJS from 'exceljs';
 import {
   DELETED_SLIDE, LONG_REMARK, LONG_TITLE, MASTER_PROMPT, MASTER_TEXT, makeBigWorkbook, makePdf, makePptx, makeWorkbook, testdata,
 } from '../../tools/make-test-docs.ts';
+import { makeSecureHtml } from '../../tools/make-test-html.ts';
 import { makeXls } from '../../tools/make-xls.ts';
-import { button, cell, expect, openFile, pickFile, test } from './app.ts';
+import { button, cell, expect, openFile, pickFile, row, test } from './app.ts';
 
 test.describe('형식마다 열린다', () => {
   test('엑셀', async ({ page }) => {
@@ -157,6 +158,14 @@ test('열 수 없는 파일은 까닭을 알려 준다', async ({ page }) => {
   await button(page, '뒤로').click();
   await pickFile(page, 'tmp.pdf', new TextEncoder().encode('%PDF-1.4\n깨진 문서'));
   await expect(page.getByText('이 문서를 열 수 없어요')).toBeVisible();
+});
+
+// HTML 을 여는 창은 안드로이드에만 있다. 그 창은 tools/check-html.ts 가 본다
+test('HTML 은 브라우저에서 열지 않고 최근 문서에만 남긴다', async ({ page }) => {
+  await pickFile(page, 'tmp-보안.html', makeSecureHtml());
+  await expect(page.getByText('HTML 문서는 휴대폰 앱에서만 열려요')).toBeVisible();
+  await expect(button(page, '파일 열기')).toBeVisible();
+  await expect(row(page, 'tmp-보안.html')).toContainText('HTML');
 });
 
 // 앱 빌드의 Content-Security-Policy 를 본다. 개발 서버에는 이 설정이 없다

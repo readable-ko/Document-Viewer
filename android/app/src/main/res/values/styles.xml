@@ -16,6 +16,12 @@
     </style>
 
 
+    <!-- HTML 창. 앱의 다른 화면처럼 어두운 모드에서도 밝게 둔다 -->
+    <style name="AppTheme.Html" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorAccent">#1D4ED8</item>
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+
     <!-- 시작 화면: 안드로이드 12+는 앱 아이콘을 가운데 둔 시스템 시작 화면을, 그 아래 버전은 바탕색만 보여 준다 -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_background</item>

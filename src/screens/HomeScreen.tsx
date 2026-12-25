@@ -33,7 +33,7 @@ export function HomeScreen() {
               AI 설정
             </Button>
           </div>
-          <p className="text-lg text-neutral-600">한글, 워드, 엑셀, PPT, PDF 파일을 볼 수 있어요</p>
+          <p className="text-lg text-neutral-600">한글, 워드, 엑셀, PPT, PDF, HTML 파일을 볼 수 있어요</p>
         </header>
 
         <OpenFileButton

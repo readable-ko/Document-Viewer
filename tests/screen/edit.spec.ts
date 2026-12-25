@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test';
 import ExcelJS from 'exceljs';
 import { LONG_TEXT, makeWorkbook, testdata } from '../../tools/make-test-docs.ts';
+import { makePlainHtml } from '../../tools/make-test-html.ts';
 import { makeXls } from '../../tools/make-xls.ts';
-import { button, cell, editCell, expect, openFile, rendered, row, saveAndSend, submitText, test } from './app.ts';
+import { button, cell, editCell, expect, openFile, pickFile, rendered, row, saveAndSend, submitText, test } from './app.ts';
 
 async function startEditing(page: Page, name = 'tmp.xlsx'): Promise<void> {
   await openFile(page, name, await makeWorkbook());
@@ -146,6 +147,19 @@ test('고치던 중에 앱이 꺼져도 이어서 고친다', async ({ page }) =
   await expect(row(page, 'tmp.xlsx')).toContainText('고치던 내용이 있어요');
   await row(page, 'tmp.xlsx').getByRole('button').first().click();
   await expect(page.getByText('지난번에 고치던 내용을 이어서 열었어요')).toBeVisible();
+  await rendered(page);
+  await expect(cell(page, '견적', 'B4')).toHaveText('10,500');
+});
+
+test('고치던 내용이 있을 때 HTML 을 열어도 그대로 이어서 고친다', async ({ page }) => {
+  await startEditing(page);
+  await editCell(page, cell(page, '견적', 'B2'), '7');
+  await expect(cell(page, '견적', 'B4')).toHaveText('10,500');
+  await page.goto('/');
+  await pickFile(page, 'tmp.html', makePlainHtml());
+  await expect(row(page, 'tmp.html')).toBeVisible();
+  await expect(row(page, 'tmp.xlsx')).toContainText('고치던 내용이 있어요');
+  await row(page, 'tmp.xlsx').getByRole('button').first().click();
   await rendered(page);
   await expect(cell(page, '견적', 'B4')).toHaveText('10,500');
 });

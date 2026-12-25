@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
+import { HTML_PASSWORD, makeEucKrHtml, makePlainHtml, makeSecureHtml } from './make-test-html.ts';
 import { makeXls } from './make-xls.ts';
 
 const day = (month: number, date: number) => new Date(Date.UTC(2026, month - 1, date));
@@ -165,12 +166,16 @@ async function main(folder: string): Promise<void> {
     'tmp-워드.docx': testdata('docx-form.docx'),
     'tmp-슬라이드.pptx': await makePptx(),
     'tmp-문서.pdf': makePdf(),
+    'tmp-일반.html': makePlainHtml(),
+    'tmp-보안.html': makeSecureHtml(),
+    'tmp-ERP.xls': makeEucKrHtml(),
   };
   mkdirSync(folder, { recursive: true });
   for (const [name, bytes] of Object.entries(files)) {
     writeFileSync(join(folder, name), bytes);
     console.log(`${name}  ${Math.round(bytes.byteLength / 1024)}KB`);
   }
+  console.log(`tmp-보안.html 의 비밀번호는 ${HTML_PASSWORD}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

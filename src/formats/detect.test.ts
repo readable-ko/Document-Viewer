@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
+import { makeEucKrHtml } from '../../tools/make-test-html.ts';
 import { detectFormat } from './detect.ts';
 
 type Files = Record<string, string | Uint8Array>;
@@ -62,4 +63,44 @@ test('잘린 파일은 오류를 내지 않고 null 이다', async () => {
   const zip = await zipOf({ [MAIN.xlsx]: '<x/>' });
   assert.equal(detectFormat(zip.slice(0, 40)), null);
   assert.equal(detectFormat(oleOf('/Workbook').slice(0, 100)), null);
+});
+
+const ascii = (text: string) => new TextEncoder().encode(text);
+
+test('앞에 무엇이 붙어도 첫 태그로 HTML 을 알아본다', () => {
+  const html = [
+    '<!DOCTYPE html><html></html>',
+    '<!doctype HTML PUBLIC "-//W3C//DTD HTML 4.01//EN">',
+    '\r\n\t <html xmlns:x="urn:schemas-microsoft-com:office:excel">',
+    '<!-- saved from url=(0014)about:internet -->\n<!-- 둘째 --><HTML>',
+    '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN">',
+    '<table border="1"><tr><td>1</td></tr></table>',
+    '<meta http-equiv="Content-Type" content="text/html; charset=euc-kr"><table>',
+    '<script>1</script>',
+    '\uFEFF<html>',
+  ];
+  for (const text of html) assert.equal(detectFormat(ascii(text)), 'html', text);
+});
+
+test('UTF-16 과 EUC-KR 로 적은 HTML 도 알아본다', () => {
+  const text = '\uFEFF<!-- 한글 --><html>';
+  const little = new Uint8Array(new Uint16Array([...text].map((c) => c.charCodeAt(0))).buffer);
+  const big = little.map((_, i) => little[i ^ 1]);
+  assert.equal(detectFormat(little), 'html');
+  assert.equal(detectFormat(big), 'html');
+  assert.equal(detectFormat(makeEucKrHtml()), 'html');
+});
+
+test('HTML 이 아닌 글과 XML 은 null 이다', () => {
+  const others = [
+    '', '그냥 글', '글 안의 <html> 태그', '<', '<!-- 끝나지 않은 주석 <html>', '<!-- 주석만 있다 -->',
+    '<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet">',
+    '<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook>',
+    '<svg xmlns="http://www.w3.org/2000/svg">', '<!DOCTYPE svg>', '<tablet>', '<body',
+  ];
+  for (const text of others) assert.equal(detectFormat(ascii(text)), null, text);
+});
+
+test('주석이 아주 많은 글에서도 멈추지 않는다', () => {
+  assert.equal(detectFormat(ascii(`${'<!--a-->'.repeat(8000)}글`)), null);
 });

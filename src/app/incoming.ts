@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { toBase64 } from '@/lib/base64';
 import { useDocStore } from './store';
 
 // 안드로이드에서 다른 앱이 "열기"로 넘긴 문서를 받는다. 네이티브 쪽은 IncomingFilePlugin.java.
@@ -44,10 +45,4 @@ export async function shareDocument(name: string, bytes: Uint8Array, mimeType: s
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
 }

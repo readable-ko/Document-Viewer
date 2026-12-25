@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { openHtmlWindow } from './html-window';
 import { contentId, indexedDbRecentStore, type Draft, type RecentMeta } from './recents';
 import { detectFormat, type DocFormat } from '@/formats/detect';
 
@@ -40,17 +41,28 @@ export const useDocStore = create<DocState>()((setState, getState) => ({
     const format = detectFormat(bytes);
     const known = await recentStore.list().then((list) => list.find((m) => m.id === id), () => undefined);
     const renamed = known?.renamed;
-    setState({ doc: { id, name: renamed ? known.name : name, format, bytes, source, draft: known?.draft, renamed }, notice: null });
+    const shownName = renamed ? known.name : name;
+    const keepCopy = async () => {
+      if (source === 'sample') return;
+      try {
+        await recentStore.put({ id, name, format, size: bytes.byteLength, openedAt: Date.now() }, bytes);
+        await getState().loadRecents();
+      } catch (e) {
+        // 저장 공간이 모자라도 문서는 보여 준다
+        console.warn('최근 문서 저장 실패', e);
+      }
+    };
+    if (format === 'html') {
+      // 별도 창이 위에 뜬다. doc 은 그대로라서 고치던 문서가 열려 있으면 뒤에 남는다
+      setState({ notice: null });
+      await keepCopy();
+      await openHtmlWindow(shownName, bytes).catch((e: unknown) => setState({ notice: e instanceof Error ? e.message : String(e) }));
+      return;
+    }
+    setState({ doc: { id, name: shownName, format, bytes, source, draft: known?.draft, renamed }, notice: null });
     // 뒤로 가기(안드로이드 뒤로 버튼 포함)로 첫 화면에 돌아오게 한다
     if (history.state?.screen !== 'viewer') history.pushState(VIEWER_STATE, '');
-    if (source === 'sample') return;
-    try {
-      await recentStore.put({ id, name, format, size: bytes.byteLength, openedAt: Date.now() }, bytes);
-      await getState().loadRecents();
-    } catch (e) {
-      // 저장 공간이 모자라도 문서는 보여 준다
-      console.warn('최근 문서 저장 실패', e);
-    }
+    await keepCopy();
   },
 
   async openRecent(id) {

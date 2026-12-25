@@ -13,10 +13,11 @@ const LABELS: Record<DocFormat, FormatLabel> = {
   ppt: { name: 'PPT', className: 'bg-orange-600' },
   pptx: { name: 'PPT', className: 'bg-orange-600' },
   pdf: { name: 'PDF', className: 'bg-red-600' },
+  html: { name: 'HTML', className: 'bg-violet-700' },
 };
 
 export const formatLabel = (format: DocFormat | null): FormatLabel =>
   format ? LABELS[format] : { name: '?', className: 'bg-neutral-500' };
 
 // 파일 선택 창에서 고를 수 있게 할 확장자. 볼 수 없는 .doc 와 .ppt 는 뺀다
-export const ACCEPT = '.hwp,.hwpx,.docx,.xls,.xlsx,.pptx,.pdf';
+export const ACCEPT = '.hwp,.hwpx,.docx,.xls,.xlsx,.pptx,.pdf,.html,.htm';
