@@ -1,12 +1,13 @@
 # 문서 열기
 
-xlsx, xls, docx, hwp, pptx, pdf 를 한 앱에서 연다. PPT, PDF 는 보기만 한다.
+xlsx, xls, docx, hwp, pptx, pdf, html 을 한 앱에서 연다. PPT, PDF, HTML 은 보기만 한다.
 
 ## Sub-features
 
 - `open-formats` 여섯 형식을 그린다.
 - `open-jump` 시트나 쪽을 골라 바로 간다.
 - `open-refused` 열 수 없는 파일은 까닭을 알려 준다.
+- `open-html` HTML 과 보안 HTML 은 인터넷을 막은 별도 창에서 연다. 에뮬레이터에서만 볼 수 있다.
 
 ## How to get to it (user POV)
 
@@ -37,6 +38,13 @@ Preconditions:
   ```bash
   printf '그냥 글' > .screen/docs/tmp-글.txt
   node tools/drive-app.ts run open-refused "pick .screen/docs/tmp-글.txt" "see 이 파일은 볼 수 없어요"
+  ```
+
+- **HTML.** 브라우저에서는 열지 않고 안내만 나온다. 창은 `:html` 프로세스의 `HtmlActivity`라서 에뮬레이터에 릴리스 APK 를 깔고 본다. 마지막 줄이 `11가지 가운데 11가지 됨`이다. 필요한 것은 [TESTING.md](../../../../docs/TESTING.md)의 "HTML 창 확인"에 있다.
+
+  ```bash
+  node tools/drive-app.ts run open-html "pick .screen/docs/tmp-보안.html" "see HTML 문서는 휴대폰 앱에서만 열려요"
+  node tools/check-html.ts emulator-5580
   ```
 
 ## Gotchas

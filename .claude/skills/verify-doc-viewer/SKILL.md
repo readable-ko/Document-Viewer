@@ -97,7 +97,7 @@ node tools/drive-app.ts stop
 | 도구 | 쓰는 때 |
 | --- | --- |
 | `node tools/drive-app.ts` | 위의 `serve`, `doctor`, `run`, `stop` |
-| `node tools/make-test-docs.ts <폴더>` | 시험 문서 7개 만들기 |
+| `node tools/make-test-docs.ts <폴더>` | 시험 문서 10개 만들기 |
 | `npm run test:screen` | 정해 둔 화면 테스트를 모두 돌린다. 30초쯤 걸리고 이 스킬과 함께 돌려도 된다 |
 | `npm test` | 계산과 파일 고치기의 단위 테스트. 몇 초 |
 | `node tools/ai-eval.ts 정답` | AI 고치기의 채점 도구. 아직 화면이 없다 |
