@@ -71,6 +71,20 @@ export function makeWorkbook(): Promise<Uint8Array> {
   return toBytes(wb);
 }
 
+// 쪽 나눔 표시가 없는 긴 워드. 화면에는 종이보다 긴 한 쪽으로 나온다. 끝에 가로 쪽이 하나 붙는다
+export function makeLongDocx(paragraphs: number): Promise<Uint8Array> {
+  const zip = new JSZip();
+  const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  zip.file('[Content_Types].xml', `${xml}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+  zip.file('_rels/.rels', `${xml}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+  const section = (size: string) => `<w:sectPr>${size}<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>`;
+  const portrait = section('<w:pgSz w:w="11906" w:h="16838"/>');
+  const landscape = section('<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>');
+  const body = Array.from({ length: paragraphs }, (_, i) => `<w:p><w:r><w:t>문단 ${i + 1}번 가짜 글입니다.</w:t></w:r></w:p>`).join('');
+  zip.file('word/document.xml', `${xml}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:p><w:pPr>${portrait}</w:pPr></w:p><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t>가로 쪽입니다.</w:t></w:r></w:p>${landscape}</w:body></w:document>`);
+  return zip.generateAsync({ type: 'uint8array' });
+}
+
 // 속도를 볼 때 쓰는 10,000줄 엑셀
 export function makeBigWorkbook(rows = 10_000): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
@@ -164,6 +178,7 @@ async function main(folder: string): Promise<void> {
     'tmp-옛엑셀.xls': makeXls(),
     'tmp-한글.hwp': testdata('hwp-form.hwp'),
     'tmp-워드.docx': testdata('docx-form.docx'),
+    'tmp-긴워드.docx': await makeLongDocx(150),
     'tmp-슬라이드.pptx': await makePptx(),
     'tmp-문서.pdf': makePdf(),
     'tmp-일반.html': makePlainHtml(),

@@ -1,6 +1,5 @@
 package io.github.readable_ko.docviewer;
 
-import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -8,7 +7,6 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.util.Base64;
-import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -63,7 +61,7 @@ public class IncomingFilePlugin extends Plugin {
         try {
             String name = displayName(uri);
             File dir = emptyCacheFolder(getContext(), "incoming");
-            File out = new File(dir, System.currentTimeMillis() + "-" + safe(name));
+            File out = new File(dir, System.currentTimeMillis() + "-" + Outgoing.safe(name));
             ContentResolver resolver = getContext().getContentResolver();
             try (InputStream in = resolver.openInputStream(uri); OutputStream os = new FileOutputStream(out)) {
                 if (in == null) throw new IllegalStateException("파일을 열 수 없음");
@@ -97,22 +95,13 @@ public class IncomingFilePlugin extends Plugin {
         io.execute(() -> {
             try {
                 File dir = emptyCacheFolder(getContext(), "shared");
-                File out = new File(dir, safe(name));
+                File out = new File(dir, Outgoing.safe(name));
                 try (OutputStream os = new FileOutputStream(out)) {
                     os.write(Base64.decode(base64, Base64.DEFAULT));
                 }
-                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", out);
-                Intent send = new Intent(Intent.ACTION_SEND);
-                send.setType(mimeType);
-                send.putExtra(Intent.EXTRA_STREAM, uri);
-                // 선택 창을 거쳐도 읽기 권한이 받는 앱까지 가도록 ClipData에도 넣는다
-                send.setClipData(ClipData.newRawUri(name, uri));
-                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                Intent chooser = Intent.createChooser(send, "보낼 앱 고르기");
-                chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 getActivity().runOnUiThread(() -> {
                     try {
-                        getActivity().startActivity(chooser);
+                        Outgoing.share(getActivity(), out, mimeType);
                         call.resolve();
                     } catch (Exception e) {
                         call.reject(e.getMessage() == null ? e.toString() : e.getMessage());
@@ -137,11 +126,6 @@ public class IncomingFilePlugin extends Plugin {
         }
         String last = uri.getLastPathSegment();
         return last == null || last.isEmpty() ? "문서" : last;
-    }
-
-    // 파일 이름에 쓸 수 없는 글자를 바꾼다. 한글은 그대로 둔다
-    private static String safe(String name) {
-        return name.replaceAll("[\\\\/:*?\"<>|]", "_");
     }
 
     // 지난번 파일은 지운다. 받은 사본은 앱이 최근 문서용으로 따로 저장하고, 보낸 사본은 공유가 끝나면 쓸 일이 없다

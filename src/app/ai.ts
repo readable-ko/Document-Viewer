@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import type { Prompt } from '../ai/answer.ts';
+import { callFakeNative } from '../lib/native-web.ts';
 import { COMPANIES, field, type Company } from '../ai/companies.ts';
 
 // AI 부르기, 키 보관, 말 받아쓰기. 안드로이드 쪽은 AiPlugin.java 다.
@@ -15,12 +16,7 @@ type AiPlugin = {
   listen(options: { prompt: string }): Promise<{ text?: string }>;
 };
 
-// 브라우저에는 안드로이드가 없다. 화면 테스트가 이 주소에 가짜 답을 준다
-const browser = async <T>(method: string, options: object): Promise<T> => {
-  const res = await fetch(`/__native/ai/${method}`, { method: 'POST', body: JSON.stringify(options) });
-  if (!res.ok) throw new Error('이 브라우저에서는 AI를 쓸 수 없어요');
-  return (await res.json()) as T;
-};
+const browser = <T>(method: string, options: object) => callFakeNative<T>('ai', method, options, '이 브라우저에서는 AI를 쓸 수 없어요');
 const Ai = registerPlugin<AiPlugin>('Ai', {
   web: {
     status: () => browser('status', {}),

@@ -46,10 +46,11 @@ function pickParagraph(e: MouseEvent) {
 // 고친 문단(파랑)과 지금 고르는 문단(초록)에 테두리를 그리는 CSS
 function markCss(result: DocxEditResult | null, selected: DocxParaRef | null): string {
   const rule = ({ para }: DocxParaRef, color: string) => `.doc-content .${paraMark(para)}{outline:3px solid ${color};outline-offset:1px}`;
-  return [
+  const rules = [
     ...(result?.changed ?? []).map((at) => rule(at, MARK_COLORS.changed)),
     ...(selected ? [rule(selected, MARK_COLORS.selected)] : []),
-  ].join('\n');
+  ];
+  return `@media screen{${rules.join('\n')}}`;
 }
 
 function DocxMarks() {

@@ -2,11 +2,14 @@ package io.github.readable_ko.docviewer;
 
 import android.graphics.Color;
 import android.net.Uri;
+import android.graphics.pdf.PdfRenderer;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
+import android.print.PdfPrint;
+import android.print.PrintAttributes;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -47,6 +50,8 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Scanner;
 import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONException;
 
 /**
  * 받은 HTML 문서 하나를 보여 주는 창.
@@ -74,6 +79,8 @@ public class HtmlActivity extends AppCompatActivity {
     private String fitScript;
     private FrameLayout pages; // 맨 아래가 문서, 그 위는 문서가 띄운 새 창
     private TextView notice;
+    private View pdf;
+    private WebView printing; // PDF 로 쓰는 동안 붙잡아 둔다. 놓으면 다 쓰기 전에 없어질 수 있다
     private boolean noticed;
     private int dialogs;
 
@@ -95,6 +102,8 @@ public class HtmlActivity extends AppCompatActivity {
         notice.setOnClickListener(v -> v.setVisibility(View.GONE));
         ((TextView) findViewById(R.id.name)).setText(getIntent().getStringExtra(EXTRA_NAME));
         findViewById(R.id.back).setOnClickListener(v -> goBack());
+        pdf = findViewById(R.id.pdf);
+        pdf.setVisibility(View.GONE); // 문서를 보여 주지 못하면 만들 것이 없다
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -111,9 +120,9 @@ public class HtmlActivity extends AppCompatActivity {
             showInstead("문서가 오래되어 닫혔어요. 뒤로 가서 다시 열어 주세요.");
             return;
         }
-        try (Scanner script = new Scanner(getResources().openRawResource(R.raw.html_fit), "UTF-8").useDelimiter("\\A")) {
-            fitScript = script.next();
-        }
+        fitScript = readScript(R.raw.html_fit);
+        pdf.setOnClickListener(v -> makePdf());
+        pdf.setVisibility(View.VISIBLE);
         if (!webViewReady) {
             WebView.setDataDirectorySuffix("html");
             webViewReady = true;
@@ -144,6 +153,120 @@ public class HtmlActivity extends AppCompatActivity {
             }
         }
         return true;
+    }
+
+    private String readScript(int id) {
+        try (Scanner script = new Scanner(getResources().openRawResource(id), "UTF-8").useDelimiter("\\A")) {
+            return script.next();
+        }
+    }
+
+    /**
+     * 보고 있는 문서를 PDF 로 만든다. 문서는 그대로 두고, 지금 모습을 글로 옮겨 스크립트를 끈 창에서 인쇄한다.
+     * 옮긴 글도 믿을 수 없는 문서가 준 것이라, 같은 PageClient 로 바깥 주소를 막는다.
+     */
+    private void makePdf() {
+        WebView shown = (WebView) pages.getChildAt(pages.getChildCount() - 1);
+        pdf.setEnabled(false);
+        // 끝없이 도는 문서는 답하지 않는다
+        pdf.postDelayed(() -> pdf.setEnabled(true), 10_000);
+        shown.evaluateJavascript(readScript(R.raw.html_snapshot), answer -> {
+            if (isFinishing()) return;
+            String html;
+            try {
+                html = new JSONArray("[" + answer + "]").getString(0);
+            } catch (JSONException e) {
+                pdfFailed("문서를 읽지 못했어요");
+                return;
+            }
+            if (printing != null) printing.destroy();
+            printing = new WebView(this);
+            WebSettings settings = printing.getSettings();
+            settings.setJavaScriptEnabled(false);
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            printing.setWebViewClient(new PageClient() {
+                private boolean started;
+
+                @Override
+                public void onPageFinished(WebView page, String url) {
+                    if (started || isFinishing()) return;
+                    started = true;
+                    // 화면에 붙지 않은 창의 post 는 돌지 않는다
+                    pages.post(() -> print(page));
+                }
+            });
+            printing.loadDataWithBaseURL(DOCUMENT.toString(), html, "text/html", "UTF-8", null);
+        });
+    }
+
+    private void print(WebView page) {
+        String name = getIntent().getStringExtra(EXTRA_NAME).replaceFirst("\\.[A-Za-z][A-Za-z0-9]{1,4}$", "") + ".pdf";
+        File out;
+        try {
+            out = new File(IncomingFilePlugin.emptyCacheFolder(this, "shared"), Outgoing.safe(name));
+        } catch (RuntimeException e) {
+            pdfFailed(e.getMessage());
+            return;
+        }
+        PdfPrint.write(this, name, () -> page.createPrintDocumentAdapter(name), PrintAttributes.MediaSize.ISO_A4, out, new PdfPrint.Listener() {
+            @Override
+            public void onWritten() {
+                pdf.setEnabled(true);
+                if (!isFinishing()) offer(out);
+            }
+
+            @Override
+            public void onPrinted() {
+                pdf.setEnabled(true);
+            }
+
+            @Override
+            public void onFailed(String reason) {
+                pdfFailed(reason);
+            }
+        });
+    }
+
+    private void offer(File out) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+            .setTitle("PDF " + countPages(out) + "쪽을 만들었어요")
+            .setMessage("비밀번호를 넣어 연 문서라도 PDF는 비밀번호 없이 열려요. 받는 사람을 확인하고 보내 주세요.")
+            .setPositiveButton("보내기", (dialog, which) -> Outgoing.share(this, out, Outgoing.PDF))
+            .setNeutralButton("닫기", null);
+        if (Outgoing.canSave()) {
+            builder.setNegativeButton("휴대폰에 저장", (dialog, which) -> {
+                try {
+                    Outgoing.save(this, out, Outgoing.PDF);
+                    Toast.makeText(this, "저장했어요. \"내 파일\" 앱의 다운로드에 있어요.", Toast.LENGTH_LONG).show();
+                } catch (IOException | RuntimeException e) {
+                    pdfFailed(e.getMessage());
+                }
+            });
+        }
+        enlarge(builder.show());
+    }
+
+    private static int countPages(File file) {
+        try (PdfRenderer reader = new PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))) {
+            return reader.getPageCount();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void pdfFailed(String reason) {
+        pdf.setEnabled(true);
+        if (isFinishing()) return;
+        enlarge(new AlertDialog.Builder(this).setMessage("PDF를 만들지 못했어요: " + reason).setPositiveButton("확인", null).show());
+    }
+
+    private static void enlarge(AlertDialog dialog) {
+        ((TextView) dialog.findViewById(android.R.id.message)).setTextSize(20);
+        for (int which : new int[] { AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL }) {
+            dialog.getButton(which).setTextSize(18);
+        }
     }
 
     private void showInstead(String message) {
@@ -237,6 +360,7 @@ public class HtmlActivity extends AppCompatActivity {
         for (int i = 0; i < pages.getChildCount(); i++) {
             if (pages.getChildAt(i) instanceof WebView) ((WebView) pages.getChildAt(i)).destroy();
         }
+        if (printing != null) printing.destroy();
         if (!isFinishing()) return;
         file.delete();
         // 끝없이 도는 문서는 창을 닫아도 계속 돈다. 저장한 것을 지운 뒤 프로세스째 끝낸다
@@ -370,11 +494,7 @@ public class HtmlActivity extends AppCompatActivity {
             if (canCancel) builder.setNegativeButton("취소", null);
             // 알림을 끝없이 띄우는 나쁜 문서에서도 나갈 수 있게 한다
             if (++dialogs > 3) builder.setNeutralButton("문서 닫기", (dialog, which) -> finish());
-            AlertDialog dialog = builder.show();
-            ((TextView) dialog.findViewById(android.R.id.message)).setTextSize(20);
-            for (int which : new int[] { AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL }) {
-                dialog.getButton(which).setTextSize(18);
-            }
+            enlarge(builder.show());
             return true;
         }
     }

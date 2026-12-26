@@ -38,6 +38,19 @@
             android:maxLines="1"
             android:textColor="#171717"
             android:textSize="20sp" />
+
+        <Button
+            android:id="@+id/pdf"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="PDF로 만들기"
+            android:minWidth="64dp"
+            android:minHeight="56dp"
+            android:paddingHorizontal="12dp"
+            android:text="PDF"
+            android:textColor="#1E3A8A"
+            android:textSize="20sp" />
     </LinearLayout>
 
     <TextView

@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# 안드로이드의 android.print 안에서만 보이는 생성자를 쓴다. 이름이나 패키지가 바뀌면 막힌다
+-keep class android.print.PdfPrint** { *; }

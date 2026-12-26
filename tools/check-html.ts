@@ -138,6 +138,11 @@ async function main(): Promise<void> {
       const windows = screen.filter((n) => n.type === 'android.webkit.WebView' && !n.text).length;
       return [!!find(screen, BLOCKED) && windows === 1, `${find(screen, 'location ')?.text ?? ''}를 해 봄, ${find(screen, BLOCKED) ? '안내 보임' : '안내 없음'}, 창 ${windows}개`];
     });
+    // 인쇄할 글도 문서가 준 것이라 바깥 주소가 그대로 들어 있다. 새는지는 끝에서 통신 기록으로 본다
+    await check('나쁜 파일도 PDF 로 만들어진다', async () => {
+      tap(find(readScreen(), 'PDF'));
+      return [true, find(await waitText('쪽을 만들었어요'), '쪽을 만들었어요')?.text ?? ''];
+    });
     await check('홈택스는 정확한 https 주소의 GET 만 받는다', async () => {
       const answers = (screen: Node[]) => screen.map((n) => n.text).filter((t) => / (받음|막힘)/.test(t));
       await open('hometax.html', '저장하고 다시 읽은 것'); // 뒤에 붙인 저장소 문서가 저장을 마칠 때까지
@@ -168,6 +173,11 @@ async function main(): Promise<void> {
     await check('맞는 비밀번호로 풀면 폭 654px 문서가 화면에 다 들어온다', async () => {
       await unlock('secure.html', HTML_PASSWORD);
       return lastCell(await waitText('풀린 가짜 세금계산서'));
+    });
+    await check('푼 문서만 A4 두 쪽 PDF 가 된다', async () => {
+      tap(find(readScreen(), 'PDF'));
+      const said = find(await waitText('쪽을 만들었어요'), '쪽을 만들었어요')?.text ?? '';
+      return [said.includes('PDF 2쪽'), said];
     });
     await check('푼 문서를 새 창에 띄우는 문서도 폭이 맞는다', async () => {
       await unlock('popup.html', HTML_PASSWORD);

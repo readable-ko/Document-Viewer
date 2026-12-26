@@ -21,6 +21,12 @@ export function sendName(doc: { name: string; renamed?: boolean }, extension: st
   return `${withoutExtension(doc.name, extension)}.${extension}`;
 }
 
+// PDF 로 만들 때의 이름. 고친 문서는 고친 사본과 같은 이름을 쓴다
+export function pdfName(doc: { name: string; renamed?: boolean }, edited: boolean): string {
+  const { base, extension } = splitName(doc.name);
+  return `${edited ? splitName(sendName(doc, extension.slice(1))).base : base}.pdf`;
+}
+
 // 안드로이드 파일 이름은 255바이트까지다. 한글은 한 글자가 3바이트라서 확장자와 _수정 자리를 남긴다
 const MAX_BASE_BYTES = 200;
 
@@ -29,7 +35,7 @@ export type Rename = { kind: 'ok'; name: string } | { kind: 'error'; message: st
 // 입력칸에 적은 글로 새 이름을 만든다. 확장자는 원래 이름의 것을 붙인다
 export function renameTo(name: string, typed: string): Rename {
   const { extension } = splitName(name);
-  // 파일 이름에 쓸 수 없는 글자는 IncomingFilePlugin.java 의 safe 와 같게 바꾼다
+  // 파일 이름에 쓸 수 없는 글자는 Outgoing.java 의 safe 와 같게 바꾼다
   let base = typed.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/[\\/:*?"<>|]/g, '_').trim();
   if (extension && base.toLowerCase().endsWith(extension.toLowerCase())) base = base.slice(0, -extension.length);
   // 앞의 점은 숨긴 파일로 만들고, 끝의 점은 윈도우에서 쓸 수 없다

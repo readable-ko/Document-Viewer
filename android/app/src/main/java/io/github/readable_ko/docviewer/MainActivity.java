@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(IncomingFilePlugin.class);
         registerPlugin(AiPlugin.class);
         registerPlugin(HtmlPlugin.class);
+        registerPlugin(PdfPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

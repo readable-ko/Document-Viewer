@@ -2,6 +2,8 @@ import { Check, ChevronLeft, Pencil } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { currentBytes, type EditMode } from '@/app/edit-store';
 import { editStoreFor } from '@/app/edit-stores';
+import { pdfName } from '@/app/copy-name';
+import { canMakePdf } from '@/app/pdf';
 import { useDocStore, type OpenDoc } from '@/app/store';
 import { CannotOpen } from '@/components/CannotOpen';
 import { RenameSheet } from '@/components/RenameSheet';
@@ -12,6 +14,7 @@ import type { DocFormat } from '@/formats/detect';
 import { DocumentView, type ViewStatus } from '@/viewer/DocumentView';
 import { AiDialog } from './AiUi';
 import { EditBar, LeaveDialog, PickBanner, WorkingOverlay, type EditorUi } from './EditUi';
+import { PdfButton } from './PdfUi';
 import { docxEditorUi } from './DocxEditUi';
 import { hwpEditorUi } from './HwpEditUi';
 import { sheetEditorUi } from './SheetEditUi';
@@ -69,6 +72,10 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
             {doc.name}
           </button>
         </h1>
+        {/* 고치는 중에는 고르는 표시가 떠 있고 자리도 좁다 */}
+        {canMakePdf(doc.format) && status?.kind === 'done' && !picking && (
+          <PdfButton name={pdfName(doc, active && edit.steps.length > 0)} pages={status.pages} />
+        )}
         {editable && (
           <Button
             type="button"
@@ -77,7 +84,7 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
             disabled={mode.kind === 'working'}
             className="h-12 gap-1 px-3 text-lg"
           >
-            {picking ? <Check className="size-6" /> : <Pencil className="size-6" />}
+            {picking ? <Check className="size-6" /> : <Pencil className="size-6 max-[480px]:hidden" />}
             {picking ? '고치기 끝' : '고치기'}
           </Button>
         )}

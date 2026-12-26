@@ -33,6 +33,57 @@ html {
   display: block;
 }
 
+/* PDF 로 만들 쪽(src/viewer/print-root.ts). 화면에서는 보이지 않지만 크기를 재야 해서 자리는 잡는다 */
+.print-root {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+@media print {
+  body > :not(.print-root),
+  .hwp-mark {
+    display: none !important;
+  }
+
+  /* 폭을 첫 종이에 묶는다. 가로 쪽을 따라 넓어지면 브라우저가 문서 전체를 그만큼 줄여서 인쇄한다 */
+  .print-root {
+    position: static;
+    width: 100%;
+    contain: inline-size;
+    height: auto;
+    overflow: visible;
+    visibility: visible;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .print-page {
+    margin: 0 !important;
+    box-shadow: none !important;
+    break-after: page;
+    break-inside: avoid;
+  }
+
+  .print-page:last-child {
+    break-after: auto;
+  }
+
+  /* 종이보다 긴 워드 쪽. 여백(padding)을 나뉜 종이마다 되풀이한다 */
+  .print-long {
+    display: block !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    break-inside: auto;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+}
+
 /* pptx-preview 는 전체 슬라이드를 고정 높이 상자 안에서 스크롤시킨다. 페이지 스크롤로 펼친다. */
 .pptx-preview-wrapper {
   height: auto !important;

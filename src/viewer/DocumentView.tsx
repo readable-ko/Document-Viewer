@@ -12,7 +12,7 @@ import {
 
 export type ViewStatus =
   | { kind: 'rendering' }
-  | { kind: 'done'; ms: number; pageCount: number; labels?: string[]; unit: PageUnit; viewOnly?: boolean; notes: string[] }
+  | { kind: 'done'; ms: number; pages: HTMLElement[]; pageCount: number; labels?: string[]; unit: PageUnit; viewOnly?: boolean; notes: string[] }
   | { kind: 'error'; message: string };
 
 const UNIT_LABEL: Record<PageUnit, string> = { page: '쪽', slide: '장', sheet: '시트' };
@@ -90,7 +90,7 @@ export function DocumentView({ bytes, renderer, onStatus, doubleTapZoom = true }
         content.style.visibility = '';
         detach = attachZoomGestures(scroller, stage, zoom, () => doubleTapRef.current);
         setStatus({
-          kind: 'done', ms: Math.round(performance.now() - started), pageCount: r.pages.length, labels: r.labels, unit: r.unit,
+          kind: 'done', ms: Math.round(performance.now() - started), pages: r.pages, pageCount: r.pages.length, labels: r.labels, unit: r.unit,
           viewOnly: r.viewOnly, notes: r.notes,
         });
       })
