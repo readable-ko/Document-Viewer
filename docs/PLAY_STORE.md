@@ -173,7 +173,7 @@ No sign-in is needed. Only AI editing needs an OpenAI API key (see the password 
 
 ### 판매자 상태
 
-[도움말](https://support.google.com/googleplay/android-developer/answer/17594752)은 유럽 경제 지역(EEA)과 영국의 법으로 판매자인지를 묻는다. 그 지역에 배포하지 않으면 판매자가 아니라고 선언할 수 있다. 배포 국가를 대한민국만 고르면 여기에 든다. 어느 나라에 배포할지는 본인이 정한다. 지금 앱은 무료이고 광고도 없다. 선언은 2027년 2월 1일까지 해야 하고 나중에 바꿀 수 있다. 사실과 다르게 적으면 계정이 정지될 수 있다.
+[도움말](https://support.google.com/googleplay/android-developer/answer/17594752)은 유럽 경제 지역(EEA)과 영국의 법으로 판매자인지를 묻는다. 그 지역에 배포하지 않으면 판매자가 아니라고 선언할 수 있다. 그래서 배포 국가는 대한민국만 고른다(2026-12-26 결정). 나라는 나중에 더한다. 그때도 EU 27개국, 아이슬란드, 노르웨이, 리히텐슈타인, 영국은 빼거나 이 선언을 다시 본다. 지금 앱은 무료이고 광고도 없다. 선언은 2027년 2월 1일까지 해야 하고 나중에 바꿀 수 있다. 사실과 다르게 적으면 계정이 정지될 수 있다.
 
 개인 계정은 법적 이름, 국가, 이메일이 스토어에 공개된다. **Play에서 돈을 받기 시작하면 전체 주소도 공개된다**([도움말](https://support.google.com/googleplay/android-developer/answer/13628312)). 구독을 팔기 전에 주소를 어떻게 할지 먼저 정한다.
 
