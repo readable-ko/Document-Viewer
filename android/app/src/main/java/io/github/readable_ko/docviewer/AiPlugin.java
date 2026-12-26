@@ -19,6 +19,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -38,12 +39,11 @@ import javax.crypto.spec.GCMParameterSpec;
  *
  * AI 를 웹 쪽에서 부르지 않는 이유는 두 가지다. 화면은 받은 문서를 그리는 곳이라 바깥 주소로 나가는 길을
  * 모두 막아 두었고(index.html 의 CSP), 키도 화면에서 읽을 수 없어야 한다.
- * 그래서 키를 돌려주는 메서드는 없고, 보내는 주소도 여기 적힌 하나뿐이다.
+ * 그래서 키를 돌려주는 메서드는 없고, 보내는 주소는 키를 보고 Company 가 정한다.
  */
 @CapacitorPlugin(name = "Ai")
 public class AiPlugin extends Plugin {
 
-    private static final String ENDPOINT = "https://api.openai.com/v1/chat/completions";
     private static final String KEY_ALIAS = "ai-key";
     private static final String CIPHER = "AES/GCM/NoPadding";
     private static final String SAVED = "sealed";
@@ -53,9 +53,13 @@ public class AiPlugin extends Plugin {
 
     private final ExecutorService io = Executors.newCachedThreadPool();
 
+    /** 들어 있는 키의 회사. 키가 없으면 company 도 없다 */
     @PluginMethod
     public void status(PluginCall call) {
-        io.execute(() -> call.resolve(new JSObject().put("hasKey", readKey() != null)));
+        io.execute(() -> {
+            Company company = Company.of(readKey());
+            call.resolve(company == null ? new JSObject() : new JSObject().put("company", company.id));
+        });
     }
 
     /** 빈 글자를 넣으면 키를 지운다 */
@@ -75,59 +79,85 @@ public class AiPlugin extends Plugin {
         });
     }
 
-    /** 받은 글을 그대로 보내고 상태 번호와 답을 돌려준다. 답의 뜻은 웹 쪽(src/app/ai.ts)이 읽는다 */
+    /**
+     * 받은 글을 그대로 보내고 상태 번호와 답을 돌려준다. 답의 뜻은 웹 쪽(src/app/ai.ts)이 읽는다.
+     * company 는 글을 받을 회사로 사용자가 동의한 곳이다. 들어 있는 키가 다른 회사 것이면 보내지 않는다.
+     */
     @PluginMethod
     public void ask(PluginCall call) {
+        String agreed = call.getString("company");
         String body = call.getString("body");
-        if (body == null) {
-            call.reject("body가 필요해요");
+        if (agreed == null || body == null) {
+            call.reject("company와 body가 필요해요");
             return;
         }
-        io.execute(() -> post(call, readKey(), body, READ_TIMEOUT_MS));
+        io.execute(() -> {
+            String key = readKey();
+            Company company = Company.of(key);
+            if (company == null || !company.id.equals(agreed)) {
+                call.reject("들어 있는 키가 바뀌었어요");
+                return;
+            }
+            try {
+                call.resolve(post(company, key, body, READ_TIMEOUT_MS));
+            } catch (Exception e) {
+                call.reject("연결하지 못했어요");
+            }
+        });
     }
 
-    /** 빈 부탁을 보내 키가 맞는지 본다. key 가 없으면 들어 있는 키를 쓴다. 상태 번호의 뜻은 웹 쪽이 읽는다 */
+    /**
+     * 빈 부탁을 보내 키가 맞는지 본다. key 가 없으면 들어 있는 키를 쓴다. 상태 번호의 뜻은 웹 쪽이 읽는다.
+     * 키가 아닌 글이면 보내지 않고 company 없이 끝난다. 연결하지 못했으면 company 만 있다.
+     */
     @PluginMethod
     public void checkKey(PluginCall call) {
         String typed = call.getString("key");
-        io.execute(() -> post(call, typed == null ? readKey() : typed, "{}", CHECK_TIMEOUT_MS));
+        io.execute(() -> {
+            String key = typed == null ? readKey() : typed;
+            Company company = Company.of(key);
+            if (company == null) {
+                call.resolve(new JSObject());
+                return;
+            }
+            JSObject reply;
+            try {
+                reply = post(company, key, "{}", CHECK_TIMEOUT_MS);
+            } catch (Exception e) {
+                reply = new JSObject();
+            }
+            call.resolve(reply.put("company", company.id));
+        });
     }
 
-    /** 복사해 둔 글이 OpenAI 키일 때만 돌려준다. 다른 글은 화면으로 넘기지 않는다 */
+    /** 복사해 둔 글이 키일 때만 돌려준다. 다른 글은 화면으로 넘기지 않는다 */
     @PluginMethod
     public void copiedKey(PluginCall call) {
         ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
         ClipData clip = clipboard.getPrimaryClip();
         CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
         String key = text == null ? "" : text.toString().replaceAll("\\s", "");
-        call.resolve(key.matches("sk-[A-Za-z0-9_-]{20,}") ? new JSObject().put("key", key) : new JSObject());
+        call.resolve(Company.of(key) == null ? new JSObject() : new JSObject().put("key", key));
     }
 
-    private static void post(PluginCall call, String key, String body, int readTimeout) {
-        if (key == null) {
-            call.resolve(new JSObject().put("status", 401).put("body", ""));
-            return;
-        }
-        HttpURLConnection http = null;
+    private static JSObject post(Company company, String key, String body, int readTimeout) throws IOException {
+        HttpURLConnection http = (HttpURLConnection) new URL(company.endpoint).openConnection();
         try {
-            http = (HttpURLConnection) new URL(ENDPOINT).openConnection();
             http.setInstanceFollowRedirects(false); // 키가 다른 주소로 따라가지 않게 한다
             http.setConnectTimeout(Math.min(15_000, readTimeout));
             http.setReadTimeout(readTimeout);
             http.setRequestMethod("POST");
             http.setDoOutput(true);
             http.setRequestProperty("Content-Type", "application/json");
-            http.setRequestProperty("Authorization", "Bearer " + key);
+            company.headers(key).forEach(http::setRequestProperty);
             try (OutputStream out = http.getOutputStream()) {
                 out.write(body.getBytes(StandardCharsets.UTF_8));
             }
             int status = http.getResponseCode();
             InputStream in = status < 400 ? http.getInputStream() : http.getErrorStream();
-            call.resolve(new JSObject().put("status", status).put("body", in == null ? "" : readAll(in)));
-        } catch (Exception e) {
-            call.reject("연결하지 못했어요");
+            return new JSObject().put("status", status).put("body", in == null ? "" : readAll(in));
         } finally {
-            if (http != null) http.disconnect();
+            http.disconnect();
         }
     }
 
@@ -158,7 +188,7 @@ public class AiPlugin extends Plugin {
         call.resolve(heard);
     }
 
-    private static String readAll(InputStream in) throws Exception {
+    private static String readAll(InputStream in) throws IOException {
         try (InputStream from = in) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[16 * 1024];

@@ -6,15 +6,16 @@ import { PrivacySheet } from '@/components/PrivacySheet';
 import { RecentList } from '@/components/RecentList';
 import { Button } from '@/components/ui/button';
 import { SampleList } from '@/dev/SampleList';
-import { AiSettings } from './AiUi';
+import { settingsStep, SetupSheet, type SetupStep } from './AiUi';
 
 export function HomeScreen() {
   const recents = useDocStore((s) => s.recents);
   const error = useDocStore((s) => s.notice);
   const { openDocument, openRecent, loadRecents, removeRecent, renameDocument, setNotice: setError } = useDocStore.getState();
 
-  const [sheet, setSheet] = useState<'ai' | 'privacy' | null>(null);
-  const closeSheet = useCallback(() => setSheet(null), []);
+  const [aiStep, setAiStep] = useState<SetupStep | null>(null);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const closePrivacy = useCallback(() => setPrivacyOpen(false), []);
 
   useEffect(() => {
     void loadRecents();
@@ -28,7 +29,7 @@ export function HomeScreen() {
         <header className="space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-3xl font-bold">문서 보기</h1>
-            <Button type="button" variant="outline" onClick={() => setSheet('ai')} className="h-12 gap-2 px-4 text-lg">
+            <Button type="button" variant="outline" onClick={() => void settingsStep().then(setAiStep)} className="h-12 gap-2 px-4 text-lg">
               <Sparkles className="size-5 text-violet-700" />
               AI 설정
             </Button>
@@ -59,10 +60,10 @@ export function HomeScreen() {
         </section>
 
         <footer className="flex justify-center border-t pt-4">
-          <Button type="button" variant="ghost" onClick={() => setSheet('privacy')} className="h-12 px-4 text-lg text-neutral-700">개인정보 안내</Button>
+          <Button type="button" variant="ghost" onClick={() => setPrivacyOpen(true)} className="h-12 px-4 text-lg text-neutral-700">개인정보 안내</Button>
         </footer>
-        <AiSettings open={sheet === 'ai'} onClose={closeSheet} />
-        <PrivacySheet open={sheet === 'privacy'} onClose={closeSheet} />
+        <SetupSheet step={aiStep} onStep={setAiStep} />
+        <PrivacySheet open={privacyOpen} onClose={closePrivacy} />
 
         {import.meta.env.DEV && (
           <SampleList onOpen={(name, bytes) => void openDocument({ name, bytes, source: 'sample' }).catch(fail)} />

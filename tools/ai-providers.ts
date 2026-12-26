@@ -1,8 +1,7 @@
 // 정확도 시험에서 진짜 AI 를 부르는 부분. 앱에는 들어가지 않는다.
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
-import { ANSWER_SCHEMA } from '../src/ai/answer.ts';
-import { chatRequest, completionText, lunaRequest, MAX_TOKENS, unfinished, type Effort } from '../src/ai/luna.ts';
+import { chatAnswer, claudeAnswer, claudeRequest, openaiRequest, upstageRequest, type Effort } from '../src/ai/companies.ts';
 import type { Complete, Reply } from './ai-eval.ts';
 import type { AiName } from './ai-keys.ts';
 
@@ -21,35 +20,21 @@ export const MODELS: Record<AiName, Model> = {
 };
 
 export function connect(name: AiName, apiKey: string, effort: Effort, fetch?: typeof globalThis.fetch): Complete {
-  const { model, baseURL } = MODELS[name];
+  const { baseURL } = MODELS[name];
   if (name === 'haiku') {
     if (effort === 'none') throw new Error('haiku 는 low 나 medium 으로 시험해 주세요');
     const client = new Anthropic({ apiKey, baseURL, fetch });
-    return async ({ system, user }): Promise<Reply> => {
-      const res = await client.messages.create({
-        model,
-        max_tokens: MAX_TOKENS,
-        system,
-        messages: [{ role: 'user', content: user }],
-        output_config: { effort, format: { type: 'json_schema', schema: ANSWER_SCHEMA } },
-      });
-      const text = res.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
-      return {
-        text: res.stop_reason === 'end_turn' ? text : unfinished(res.stop_reason),
-        inputTokens: res.usage.input_tokens,
-        outputTokens: res.usage.output_tokens,
-      };
+    return async (prompt): Promise<Reply> => {
+      const res = await client.messages.create(claudeRequest(prompt, effort));
+      return { text: claudeAnswer(res), inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens };
     };
   }
 
   const client = new OpenAI({ apiKey, baseURL, fetch });
   return async (prompt): Promise<Reply> => {
-    // Upstage 표준 모델은 보낸 글을 원래 저장하지 않는다
-    const res = await client.chat.completions.create(
-      name === 'luna' ? lunaRequest(prompt, effort) : { ...chatRequest(model, prompt, effort), max_tokens: MAX_TOKENS },
-    );
+    const res = await client.chat.completions.create(name === 'luna' ? openaiRequest(prompt, effort) : upstageRequest(prompt, effort));
     return {
-      text: completionText(res),
+      text: chatAnswer(res),
       inputTokens: res.usage?.prompt_tokens ?? 0,
       outputTokens: res.usage?.completion_tokens ?? 0,
     };

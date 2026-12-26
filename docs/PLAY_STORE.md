@@ -54,9 +54,9 @@ APK로 설치한 앱이 있으면 먼저 지운다. Google이 만든 키로 서�
 AI에게 말로 고치기
 - "볼트 수량을 200개로 바꿔 줘"처럼 말하거나 적으면 AI가 바꿀 곳을 찾습니다.
 - 바뀔 곳과 앞뒤 값을 먼저 보여 주고, 확인을 눌러야 바뀝니다.
-- OpenAI API 키를 직접 넣어야 쓸 수 있고, 쓴 만큼 OpenAI 요금이 나갑니다.
+- OpenAI, Claude, Upstage 가운데 한 곳의 API 키를 직접 넣어야 쓸 수 있고, 쓴 만큼 그 회사의 요금이 나갑니다.
 
-문서는 휴대폰 안에서 열고 고칩니다. AI에게 부탁할 때만, 동의를 받은 뒤 그 문서의 글을 OpenAI로 보냅니다. HTML 문서는 인터넷을 막고 엽니다. 국세청 전자세금계산서를 열 때만 홈택스에서 여는 프로그램을 받아 옵니다.
+문서는 휴대폰 안에서 열고 고칩니다. AI에게 부탁할 때만, 동의를 받은 뒤 그 문서의 글을 넣어 둔 키의 회사로 보냅니다. HTML 문서는 인터넷을 막고 엽니다. 국세청 전자세금계산서를 열 때만 홈택스에서 여는 프로그램을 받아 옵니다.
 
 알아 두실 점
 - 예전 형식인 doc와 ppt는 열 수 없습니다.
@@ -94,6 +94,15 @@ AI에게 말로 고치기
 - AI에게 부탁하던 글이 창을 닫아도 남습니다. 칸을 누르면 칸 이름을 부탁에 넣을 수 있습니다.
 - 복사한 AI 키를 버튼 한 번으로 넣습니다. AI 설정은 첫 화면 위쪽에 있습니다.
 ```
+
+1.9 출시 노트
+
+```text
+- AI 고치기에 Claude와 Upstage 키도 쓸 수 있습니다. 키를 붙여 넣으면 앱이 어느 회사 키인지 알아봅니다.
+- "AI 설정"의 "키 만들기"에서 회사마다 키 만드는 페이지를 바로 열 수 있습니다.
+```
+
+1.9를 올릴 때 스토어의 자세한 설명도 위의 글로 바꾼다. 받는 회사가 늘었기 때문이다.
 
 1.8 출시 노트
 
@@ -141,14 +150,14 @@ AI에게 말로 고치기
 
 ### 로그인 세부정보
 
-앱에 로그인은 없지만 AI 고치기는 OpenAI API 키가 있어야 쓸 수 있다. [도움말](https://support.google.com/googleplay/android-developer/answer/15748846)은 검토자가 모든 기능을 볼 수 있게 하고, 안내를 영어로 쓰고, 언제나 쓸 수 있는 값을 넣으라고 한다. 기한이 지난 키를 넣으면 거절될 수 있다. 검토용 키를 따로 만들고, OpenAI의 자동 충전은 꺼서 쓸 수 있는 돈을 묶어 둔다. 키는 Play Console에만 넣고 이 저장소에는 적지 않는다.
+앱에 로그인은 없지만 AI 고치기는 API 키가 있어야 쓸 수 있다. 검토용으로는 정확도가 가장 높았던 OpenAI 키를 넣는다. 아래 순서는 1.9의 화면이다. [도움말](https://support.google.com/googleplay/android-developer/answer/15748846)은 검토자가 모든 기능을 볼 수 있게 하고, 안내를 영어로 쓰고, 언제나 쓸 수 있는 값을 넣으라고 한다. 기한이 지난 키를 넣으면 거절될 수 있다. 검토용 키를 따로 만들고, OpenAI의 자동 충전은 꺼서 쓸 수 있는 돈을 묶어 둔다. 키는 Play Console에만 넣고 이 저장소에는 적지 않는다.
 
 ```text
 No sign-in is needed. Only AI editing needs an OpenAI API key (see the password field).
 1. Download https://github.com/readable-ko/Document-Viewer/raw/main/src/engines/testdata/docx-form.docx
 2. In the app, tap "파일 열기" (Open file) and pick it.
-3. Tap "고치기" (Edit), "AI에게 말로 고치기" (Edit with AI), "동의하고 쓰기" (Agree).
-4. Paste the key and tap "키 넣기" (Save key).
+3. Tap "고치기" (Edit), then "AI에게 말로 고치기" (Edit with AI).
+4. Paste the key, tap "키 넣기" (Save key), "확인" (OK), then "동의하고 쓰기" (Agree).
 5. Type "제목을 장비 신청서로 바꿔 줘" (change the title) and tap "보내기" (Send).
 ```
 
@@ -163,7 +172,7 @@ No sign-in is needed. Only AI editing needs an OpenAI API key (see the password 
 | 필수 사용자 데이터를 수집하거나 공유하나요? | 예 |
 | 전송 중에 모두 암호화하나요? | 예. HTTPS로만 보낸다 |
 | 계정을 만들 수 있나요? | 아니요 |
-| 데이터 삭제를 요청할 수 있나요? | 아니요. 앱을 만든 사람은 보관하는 것이 없어 지워 줄 것도 없고, OpenAI의 기록은 키 주인의 계정 설정을 따른다 |
+| 데이터 삭제를 요청할 수 있나요? | 아니요. 앱을 만든 사람은 보관하는 것이 없어 지워 줄 것도 없고, AI 회사의 기록은 키 주인의 계정 설정을 따른다 |
 | 데이터 유형 | "파일 및 문서"(문서의 글), "기타 사용자 제작 콘텐츠"(부탁한 말) |
 | 두 유형 모두 | 수집함, 공유 안 함, 일시적 처리 아님, 사용자가 선택할 수 있음, 목적은 앱 기능 |
 

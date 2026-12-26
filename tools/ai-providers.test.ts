@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ANSWER_SCHEMA } from '../src/ai/answer.ts';
 import { CASES } from './ai-cases.ts';
-import type { Effort } from '../src/ai/luna.ts';
-import { connect } from './ai-providers.ts';
+import { APP_EFFORT, COMPANIES, type Effort } from '../src/ai/companies.ts';
+import { connect, MODELS } from './ai-providers.ts';
 import type { AiName } from './ai-keys.ts';
 
 const ANSWER = '{"changes":[],"question":"어느 칸인가요?"}';
@@ -59,9 +59,18 @@ for (const [name, url, model] of [
   });
 }
 
-test('OpenAI 에는 대화를 남기지 말라고 보낸다', async () => {
-  assert.equal((await call('luna', 'low', chat('stop', ANSWER))).sent.body.store, false);
-});
+// 앱과 다른 것을 보내면 잰 정확도가 앱의 정확도가 아니다
+for (const [name, company, reply] of [
+  ['luna', 'openai', chat('stop', ANSWER)],
+  ['haiku', 'claude', claude('end_turn')],
+  ['solar', 'upstage', chat('stop', ANSWER)],
+] as const) {
+  test(`${name}: 앱이 ${company} 에 보내는 것과 똑같이 보낸다`, async () => {
+    const { sent } = await call(name, APP_EFFORT[company], reply);
+    assert.deepEqual(sent.body, JSON.parse(JSON.stringify(COMPANIES[company].request(PROMPT))));
+    assert.equal(sent.body.model, MODELS[name].model);
+  });
+}
 
 test('끝까지 답하지 못했으면 답으로 쓰지 않는다', async () => {
   assert.match((await call('haiku', 'low', claude('max_tokens'))).reply.text, /끝내지 못함: max_tokens/);
