@@ -85,6 +85,28 @@ export function makeLongDocx(paragraphs: number): Promise<Uint8Array> {
   return zip.generateAsync({ type: 'uint8array' });
 }
 
+// 앱 설치 파일처럼 보이는 빈 껍데기. 설치되지 않는다
+export function makeFakeApk(): Promise<Uint8Array> {
+  const zip = new JSZip();
+  zip.file('AndroidManifest.xml', '');
+  zip.file('classes.dex', '');
+  return zip.generateAsync({ type: 'uint8array' });
+}
+
+// 링크가 든 가짜 청첩장 워드. 바깥 주소, 전화, 문서 안 책갈피와, 안에 품은 HTML(altChunk)이 저절로 바깥으로 나가려 하는 것(이동, 스크립트, 스타일, 그림)
+export function makeLinkDocx(site = 'https://evil.example'): Promise<Uint8Array> {
+  const zip = new JSZip();
+  const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const link = (attr: string, text: string) => `<w:p><w:hyperlink ${attr}><w:r><w:t>${text}</w:t></w:r></w:hyperlink></w:p>`;
+  zip.file('[Content_Types].xml', `${xml}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="html" ContentType="text/html"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+  zip.file('_rels/.rels', `${xml}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${office}/officeDocument" Target="word/document.xml"/></Relationships>`);
+  zip.file('word/_rels/document.xml.rels', `${xml}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rWeb" Type="${office}/hyperlink" Target="${site}/wedding.apk" TargetMode="External"/><Relationship Id="rTel" Type="${office}/hyperlink" Target="tel:0000" TargetMode="External"/><Relationship Id="rHtml" Type="${office}/aFChunk" Target="chunk.html"/></Relationships>`);
+  zip.file('word/chunk.html', `<html><head><meta http-equiv="refresh" content="0;url=${site}/auto"><link rel="stylesheet" href="${site}/a.css"><style>@import url("${site}/b.css");</style><script>document.title = "ran"; top.document.title = "뚫림"; top.location = "${site}/script";</script></head><body>품은 HTML<img src="${site}/p.png"></body></html>`);
+  zip.file('word/document.xml', `${xml}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${office}"><w:body><w:p><w:r><w:t>가짜 모바일 청첩장</w:t></w:r></w:p>${link('r:id="rWeb"', '청첩장 보기')}${link('r:id="rTel"', '전화 걸기')}${link('w:anchor="오시는길"', '오시는 길로 가기')}<w:altChunk r:id="rHtml"/>${'<w:p/>'.repeat(120)}<w:p><w:bookmarkStart w:id="0" w:name="오시는길"/><w:r><w:t>오시는 길입니다.</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+  return zip.generateAsync({ type: 'uint8array' });
+}
+
 // 속도를 볼 때 쓰는 10,000줄 엑셀
 export function makeBigWorkbook(rows = 10_000): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
@@ -179,6 +201,7 @@ async function main(folder: string): Promise<void> {
     'tmp-한글.hwp': testdata('hwp-form.hwp'),
     'tmp-워드.docx': testdata('docx-form.docx'),
     'tmp-긴워드.docx': await makeLongDocx(150),
+    'tmp-링크.docx': await makeLinkDocx(),
     'tmp-슬라이드.pptx': await makePptx(),
     'tmp-문서.pdf': makePdf(),
     'tmp-일반.html': makePlainHtml(),

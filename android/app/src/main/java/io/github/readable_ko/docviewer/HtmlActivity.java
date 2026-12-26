@@ -123,6 +123,7 @@ public class HtmlActivity extends AppCompatActivity {
         fitScript = readScript(R.raw.html_fit);
         pdf.setOnClickListener(v -> makePdf());
         pdf.setVisibility(View.VISIBLE);
+        findViewById(R.id.caution).setVisibility(View.VISIBLE);
         if (!webViewReady) {
             WebView.setDataDirectorySuffix("html");
             webViewReady = true;

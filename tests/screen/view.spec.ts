@@ -1,7 +1,7 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import ExcelJS from 'exceljs';
-import {
-  DELETED_SLIDE, LONG_REMARK, LONG_TITLE, MASTER_PROMPT, MASTER_TEXT, makeBigWorkbook, makePdf, makePptx, makeWorkbook, testdata,
-} from '../../tools/make-test-docs.ts';
+import { DELETED_SLIDE, LONG_REMARK, LONG_TITLE, MASTER_PROMPT, MASTER_TEXT, makeBigWorkbook, makeFakeApk, makeLinkDocx, makePdf, makePptx, makeWorkbook, testdata } from '../../tools/make-test-docs.ts';
 import { makeSecureHtml } from '../../tools/make-test-html.ts';
 import { makeXls } from '../../tools/make-xls.ts';
 import { button, cell, expect, openFile, pickFile, row, test } from './app.ts';
@@ -187,11 +187,75 @@ test('문서에 든 스크립트는 실행되지 않는다', async ({ page }) =>
     image.innerHTML = '<img src="data:," onerror="mark(\'onerror\')">';
     const link = document.createElement('a');
     link.href = 'javascript:mark("link")';
-    content.append(inline, image, link);
+    content.append(inline, image);
+    document.body.append(link); // 문서 안의 링크는 앱이 먼저 붙잡아서, 보안 설정만 보려고 밖에 둔다
     link.click();
     const end = Date.now() + 5000;
     while (blocked < 3 && ran.length === 0 && Date.now() < end) await new Promise((done) => requestAnimationFrame(done));
     return { ran, blocked };
   });
   expect(result).toEqual({ ran: [], blocked: 3 });
+});
+
+test('워드 속 링크는 주소를 보여 주고, 열겠다고 해야 브라우저로 나간다', async ({ page, context }) => {
+  const opened: string[] = [];
+  await context.route('https://evil.example/**', (route) => {
+    opened.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '가짜 사이트' });
+  });
+  await openFile(page, 'tmp-링크.docx', await makeLinkDocx());
+  const ask = page.getByRole('alertdialog');
+
+  await page.getByText('청첩장 보기').click();
+  await expect(ask).toContainText('문서 속 링크를 열까요?');
+  await expect(ask).toContainText('evil.example');
+  await button(page, '열지 않기').click();
+  await expect(ask).toBeHidden();
+
+  await page.getByText('전화 걸기').click();
+  await expect(ask).toContainText('이 링크는 열지 않아요');
+  await expect(ask.getByRole('link')).toHaveCount(0);
+  await button(page, '확인').click();
+
+  expect(opened).toEqual([]);
+
+  await page.getByText('청첩장 보기').click();
+  const popup = page.waitForEvent('popup');
+  await ask.getByRole('link', { name: '브라우저로 열기' }).click();
+  await (await popup).waitForLoadState();
+  expect(opened).toEqual(['https://evil.example/wedding.apk']);
+  await expect(ask).toBeHidden();
+});
+
+test('문서인 척하는 앱 설치 파일은 설치하지 말라고 알린다', async ({ page }) => {
+  await pickFile(page, '모바일 청첩장.pdf', await makeFakeApk());
+  await expect(page.getByText('문서가 아니라 앱 설치 파일이에요')).toBeVisible();
+  await expect(page.getByText('설치하지 말고 지우세요')).toBeVisible();
+});
+
+test('목차처럼 문서 안으로 가는 링크를 누르면 문서를 닫지 않고 그 자리로 간다', async ({ page }) => {
+  await openFile(page, 'tmp-링크.docx', await makeLinkDocx());
+  await expect(page.getByText('오시는 길입니다.')).not.toBeInViewport();
+  await page.getByText('오시는 길로 가기').click();
+  await expect(page.getByText('오시는 길입니다.')).toBeInViewport();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+});
+
+test('워드가 품은 HTML 은 글만 보이고 바깥에 아무것도 요청하지 못한다', async ({ page }) => {
+  const reached: string[] = [];
+  const server = createServer((req, res) => {
+    reached.push(req.url ?? '');
+    res.end();
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as AddressInfo;
+  try {
+    await openFile(page, 'tmp-링크.docx', await makeLinkDocx(`http://127.0.0.1:${port}`));
+    await page.waitForTimeout(1500); // 저절로 옮겨 가려 하는 시간을 준다
+    await expect(page.frameLocator('section.docx iframe').getByText('품은 HTML')).toBeVisible();
+    expect(reached).toEqual([]);
+    await expect(page).toHaveTitle('문서 보기');
+  } finally {
+    server.close();
+  }
 });

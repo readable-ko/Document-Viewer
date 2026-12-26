@@ -18,6 +18,7 @@ const CAPTURE = '/data/local/tmp/check-html.pcap';
 const FOLDER = '/sdcard/Download';
 const PREFIX = 'tmp-check-';
 const BLOCKED = '안전을 위해 막았어요';
+const CAUTION = '진짜인지는 앱이 확인하지 못해요';
 
 const serial = process.argv[2] ?? '';
 const run = (...args: string[]) => execFileSync(process.env.ADB ?? 'adb', ['-s', serial, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -136,7 +137,7 @@ async function main(): Promise<void> {
       const screen = await open('bad.html', STAYED);
       // 막힌 주소를 띄우려던 빈 새 창이 문서를 가리면 안 된다
       const windows = screen.filter((n) => n.type === 'android.webkit.WebView' && !n.text).length;
-      return [!!find(screen, BLOCKED) && windows === 1, `${find(screen, 'location ')?.text ?? ''}를 해 봄, ${find(screen, BLOCKED) ? '안내 보임' : '안내 없음'}, 창 ${windows}개`];
+      return [!!find(screen, BLOCKED) && !!find(screen, CAUTION) && windows === 1, `${find(screen, CAUTION) ? '주의 문구 보임' : '주의 문구 없음'}, ${find(screen, 'location ')?.text ?? ''}를 해 봄, ${find(screen, BLOCKED) ? '안내 보임' : '안내 없음'}, 창 ${windows}개`];
     });
     // 인쇄할 글도 문서가 준 것이라 바깥 주소가 그대로 들어 있다. 새는지는 끝에서 통신 기록으로 본다
     await check('나쁜 파일도 PDF 로 만들어진다', async () => {
@@ -159,7 +160,9 @@ async function main(): Promise<void> {
     });
 
     const unlock = async (file: string, password: string) => {
-      tap((await open(file, '확인')).find((n) => n.type === 'android.widget.EditText'));
+      view(file);
+      const box = (screen: Node[]) => screen.find((n) => n.type === 'android.widget.EditText');
+      tap(box(await waitFor(`${file} 의 비밀번호 칸`, (screen) => !!find(screen, PREFIX + file) && !!box(screen))));
       await wait(500);
       // 자판이 올라오면 단추가 옮겨 가서 Tab 과 Enter 로 누른다
       shell(`input text ${password}; input keyevent KEYCODE_TAB KEYCODE_ENTER`);

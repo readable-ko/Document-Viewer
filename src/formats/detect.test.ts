@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { makeEucKrHtml } from '../../tools/make-test-html.ts';
-import { detectFormat } from './detect.ts';
+import { detectFormat, isAppInstaller } from './detect.ts';
 
 type Files = Record<string, string | Uint8Array>;
 
@@ -103,4 +103,12 @@ test('HTML 이 아닌 글과 XML 은 null 이다', () => {
 
 test('주석이 아주 많은 글에서도 멈추지 않는다', () => {
   assert.equal(detectFormat(ascii(`${'<!--a-->'.repeat(8000)}글`)), null);
+});
+
+test('앱 설치 파일을 알아보고, 문서나 잘린 파일은 설치 파일이라고 하지 않는다', async () => {
+  const apk = await zipOf({ 'AndroidManifest.xml': '', 'classes.dex': '' });
+  assert.equal(detectFormat(apk), null);
+  assert.equal(isAppInstaller(apk), true);
+  assert.equal(isAppInstaller(apk.slice(0, 60)), false);
+  assert.equal(isAppInstaller(await zipOf({ [MAIN.docx]: '<x/>' })), false);
 });

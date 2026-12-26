@@ -53,6 +53,19 @@
             android:textSize="20sp" />
     </LinearLayout>
 
+    <!-- 창으로 띄우면 읽지 않고 닫기 쉬워서, 문서가 보이는 동안 늘 둔다 -->
+    <TextView
+        android:id="@+id/caution"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#F5F5F5"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp"
+        android:text="이 문서가 진짜인지는 앱이 확인하지 못해요.\n계좌번호나 전화번호는 거래처에 직접 확인하세요."
+        android:textColor="#171717"
+        android:textSize="17sp"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/notice"
         android:layout_width="match_parent"

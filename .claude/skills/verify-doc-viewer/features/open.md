@@ -7,6 +7,7 @@ xlsx, xls, docx, hwp, pptx, pdf, html 을 한 앱에서 연다. PPT, PDF, HTML �
 - `open-formats` 여섯 형식을 그린다.
 - `open-jump` 시트나 쪽을 골라 바로 간다.
 - `open-refused` 열 수 없는 파일은 까닭을 알려 준다.
+- `open-link` 워드 속 링크를 누르면 가는 곳을 보여 주고 묻는다. 시험 문서는 `tmp-링크.docx`.
 - `open-html` HTML 과 보안 HTML 은 인터넷을 막은 별도 창에서 연다. 에뮬레이터에서만 볼 수 있다.
 
 ## How to get to it (user POV)

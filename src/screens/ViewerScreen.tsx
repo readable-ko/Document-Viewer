@@ -17,6 +17,7 @@ import { EditBar, LeaveDialog, PickBanner, WorkingOverlay, type EditorUi } from 
 import { PdfButton } from './PdfUi';
 import { docxEditorUi } from './DocxEditUi';
 import { hwpEditorUi } from './HwpEditUi';
+import { catchLink, LinkDialog } from './LinkDialog';
 import { sheetEditorUi } from './SheetEditUi';
 
 // 고칠 수 있는 형식의 화면 조각. 상태 스토어 표(editStoreFor)와 같은 형식만 둔다
@@ -34,6 +35,8 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [renaming, setRenaming] = useState(false);
   const closeRename = useCallback(() => setRenaming(false), []);
+  const [link, setLink] = useState<URL | null>(null);
+  const closeLink = useCallback(() => setLink(null), []);
 
   // 뷰어는 문서마다 새로 만들어지므로(App 의 key) 형식, 스토어, 화면 조각이 한 뷰어 안에서 바뀌지 않는다
   const ui = doc.format ? EDITOR_UI[doc.format] : undefined;
@@ -100,7 +103,7 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
         <div
           ref={contentRef}
           className="flex min-h-0 flex-1 flex-col"
-          onClick={editable && mode.kind === 'pick' ? ui.pick : undefined}
+          onClick={editable && mode.kind === 'pick' ? ui.pick : (e) => setLink(catchLink(e))}
         >
           <DocumentView
             key={`${doc.id}:${renderer.id}`}
@@ -120,6 +123,7 @@ export function ViewerScreen({ doc }: { doc: OpenDoc }) {
       {ui && <ui.Dialog />}
       {active && <AiDialog core={edit} />}
       <LeaveDialog core={edit} />
+      <LinkDialog link={link} onClose={closeLink} />
       <RenameSheet
         name={renaming ? doc.name : null}
         onSave={(name) => void useDocStore.getState().renameDocument(doc.id, name)}

@@ -37,6 +37,10 @@ function detectZip(bytes: Uint8Array): DocFormat | null {
   return null;
 }
 
+// 안드로이드 앱 설치 파일. 문서인 척 이름을 바꿔 보내는 일이 있어 내용으로 알아본다
+export const isAppInstaller = (bytes: Uint8Array) =>
+  startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]) && zipEntryNames(bytes).includes('AndroidManifest.xml');
+
 function detectOle(bytes: Uint8Array): DocFormat | null {
   if (asLatin1(bytes).includes('HWP Document File')) return 'hwp';
   // 안에 든 문서의 스트림은 하위 폴더에 있다. 맨 위에 있는 이름만 본다

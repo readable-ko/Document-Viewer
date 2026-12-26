@@ -1,4 +1,4 @@
-import type { DocFormat } from '@/formats/detect';
+import { isAppInstaller, type DocFormat } from '@/formats/detect';
 import { isLocked } from '@/formats/locked';
 
 // 옛 형식은 다시 받을 때 말할 새 형식 이름까지 알려 준다
@@ -17,6 +17,9 @@ function explain(bytes: Uint8Array, format: DocFormat | null): { title: string; 
   }
   if (isLocked(bytes)) {
     return { title: '암호가 걸린 문서예요', help: '이 앱에서는 암호를 넣을 수 없어요. 보낸 분께 암호를 푼 파일로 다시 받아 주세요.' };
+  }
+  if (!format && isAppInstaller(bytes)) {
+    return { title: '문서가 아니라 앱 설치 파일이에요', help: '청첩장이나 부고, 택배 문자로 받았다면 설치하지 말고 지우세요. 개인정보를 빼내는 가짜 앱일 수 있어요.' };
   }
   if (!format) return { title: '이 파일은 볼 수 없어요', help: '한글, 워드, 엑셀, PPT, PDF, HTML 파일만 볼 수 있어요.' };
   return { title: '이 문서를 열 수 없어요', help: '파일이 깨졌을 수 있어요. 보낸 분께 다시 받아 보세요.', showDetail: true };

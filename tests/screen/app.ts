@@ -1,4 +1,4 @@
-import { test as base, expect, type Download, type Locator, type Page } from '@playwright/test';
+import { test as base, expect, type Download, type Locator, type Page, type Request } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 // 화면 테스트가 같이 쓰는 동작. 요소는 되도록 사용자가 보는 글자로 찾는다
@@ -8,15 +8,17 @@ export const test = base.extend<{ watch: void }>({
   watch: [
     async ({ page, baseURL }, use) => {
       const errors: string[] = [];
-      const outside: string[] = [];
+      const outside: Request[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
       page.on('request', (r) => {
-        if (/^(https?|wss?):/.test(r.url()) && !r.url().startsWith(`${baseURL}/`)) outside.push(r.url());
+        if (/^(https?|wss?):/.test(r.url()) && !r.url().startsWith(`${baseURL}/`)) outside.push(r);
       });
       await page.goto('/');
       await use();
       expect(errors, '화면 오류').toEqual([]);
-      expect(outside, '바깥 주소 요청').toEqual([]);
+      // 앱의 보안 설정(CSP)이 막은 요청은 나가지 않은 것이다
+      const left = outside.filter((r) => r.failure()?.errorText !== 'csp').map((r) => r.url());
+      expect(left, '바깥 주소 요청').toEqual([]);
     },
     { auto: true },
   ],
