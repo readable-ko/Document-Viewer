@@ -48,6 +48,16 @@ public final class PdfPrint {
         ParcelFileDescriptor file = ParcelFileDescriptor.open(
             out, ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE | ParcelFileDescriptor.MODE_READ_WRITE
         );
+        try {
+            start(adapter, attributes, file, out, listener);
+        } catch (LinkageError blocked) {
+            file.close();
+            throw blocked;
+        }
+    }
+
+    // 막힌 휴대폰에서는 아래 콜백을 만드는 자리에서 LinkageError 가 난다
+    private static void start(PrintDocumentAdapter adapter, PrintAttributes attributes, ParcelFileDescriptor file, File out, Listener listener) {
         PrintDocumentAdapter.WriteResultCallback written = new PrintDocumentAdapter.WriteResultCallback() {
             @Override
             public void onWriteFinished(PageRange[] pages) {

@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { toBase64 } from '@/lib/base64';
+import { readNativeFile } from '@/lib/native-file';
 import { useDocStore } from './store';
 
 // 안드로이드에서 다른 앱이 "열기"로 넘긴 문서를 받는다. 네이티브 쪽은 IncomingFilePlugin.java.
@@ -22,9 +23,7 @@ export async function listenForIncomingFiles(onError: (e: IncomingError) => void
   const handle = await IncomingFile.addListener('fileOpened', async (e) => {
     try {
       if (e.error || !e.path) throw new Error(e.error ?? '파일 경로를 받지 못했어요');
-      const res = await fetch(Capacitor.convertFileSrc(e.path));
-      if (!res.ok) throw new Error(`파일을 읽지 못했어요 (${res.status})`);
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      const bytes = await readNativeFile(e.path);
       await useDocStore.getState().openDocument({ name: e.name ?? '문서', bytes, source: 'intent' });
     } catch (err) {
       onError({ message: err instanceof Error ? err.message : String(err) });

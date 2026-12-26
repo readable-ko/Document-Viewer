@@ -1,4 +1,5 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { registerPlugin } from '@capacitor/core';
+import { readNativeFile } from '@/lib/native-file';
 import { callFakeNative } from '@/lib/native-web';
 import type { DocFormat } from '@/formats/detect';
 import { openPrintRoot } from '@/viewer/print-root';
@@ -36,9 +37,7 @@ export async function makePdf(name: string, pages: HTMLElement[]): Promise<MadeP
     root.remove();
   }
   if (!made.path) return null;
-  const res = await fetch(Capacitor.convertFileSrc(made.path), { cache: 'no-store' });
-  if (!res.ok) throw new Error(`만든 파일을 읽지 못했어요 (${res.status})`);
-  return { name, bytes: new Uint8Array(await res.arrayBuffer()), canSave: !!made.canSave };
+  return { name, bytes: await readNativeFile(made.path), canSave: !!made.canSave };
 }
 
 export const savePdf = () => Pdf.save();
