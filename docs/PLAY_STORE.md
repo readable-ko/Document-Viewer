@@ -149,8 +149,10 @@ No sign-in is needed. Only AI editing needs an OpenAI API key (see the password 
 2. In the app, tap "파일 열기" (Open file) and pick it.
 3. Tap "고치기" (Edit), "AI에게 말로 고치기" (Edit with AI), "동의하고 쓰기" (Agree).
 4. Paste the key and tap "키 넣기" (Save key).
-5. Type "마지막 신청합니다를 요청합니다로 바꿔 줘" and tap "보내기" (Send).
+5. Type "제목을 장비 신청서로 바꿔 줘" (change the title) and tap "보내기" (Send).
 ```
+
+예문은 `tools/ai-cases.ts`에 있는 같은 문서의 시험 문장이다. 앱에서 이 순서를 끝까지 해 본 적은 아직 없다. 내기 전에 검토용 키로 한 번 해 본다.
 
 ### 데이터 보안
 
@@ -161,7 +163,7 @@ No sign-in is needed. Only AI editing needs an OpenAI API key (see the password 
 | 필수 사용자 데이터를 수집하거나 공유하나요? | 예 |
 | 전송 중에 모두 암호화하나요? | 예. HTTPS로만 보낸다 |
 | 계정을 만들 수 있나요? | 아니요 |
-| 데이터 삭제를 요청할 수 있나요? | 예. 90일 안에 자동으로 지우면 "예"로 답할 수 있다. OpenAI는 기록을 30일까지 보관한다 |
+| 데이터 삭제를 요청할 수 있나요? | 아니요. 앱을 만든 사람은 보관하는 것이 없어 지워 줄 것도 없고, OpenAI의 기록은 키 주인의 계정 설정을 따른다 |
 | 데이터 유형 | "파일 및 문서"(문서의 글), "기타 사용자 제작 콘텐츠"(부탁한 말) |
 | 두 유형 모두 | 수집함, 공유 안 함, 일시적 처리 아님, 사용자가 선택할 수 있음, 목적은 앱 기능 |
 
@@ -171,7 +173,7 @@ No sign-in is needed. Only AI editing needs an OpenAI API key (see the password 
 
 ### 판매자 상태
 
-[도움말](https://support.google.com/googleplay/android-developer/answer/17594752)은 유럽 경제 지역(EEA)과 영국의 법으로 판매자인지를 묻는다. 그 지역에 배포하지 않으면 판매자가 아니라고 선언할 수 있다. 그래서 배포 국가는 대한민국만 고른다. 지금 앱은 무료이고 광고도 없다. 선언은 2027년 2월 1일까지 해야 하고 나중에 바꿀 수 있다. 사실과 다르게 적으면 계정이 정지될 수 있다.
+[도움말](https://support.google.com/googleplay/android-developer/answer/17594752)은 유럽 경제 지역(EEA)과 영국의 법으로 판매자인지를 묻는다. 그 지역에 배포하지 않으면 판매자가 아니라고 선언할 수 있다. 배포 국가를 대한민국만 고르면 여기에 든다. 어느 나라에 배포할지는 본인이 정한다. 지금 앱은 무료이고 광고도 없다. 선언은 2027년 2월 1일까지 해야 하고 나중에 바꿀 수 있다. 사실과 다르게 적으면 계정이 정지될 수 있다.
 
 개인 계정은 법적 이름, 국가, 이메일이 스토어에 공개된다. **Play에서 돈을 받기 시작하면 전체 주소도 공개된다**([도움말](https://support.google.com/googleplay/android-developer/answer/13628312)). 구독을 팔기 전에 주소를 어떻게 할지 먼저 정한다.
 
