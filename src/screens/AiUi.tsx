@@ -1,6 +1,6 @@
 import { ClipboardPaste, ExternalLink, Eye, EyeOff, KeyRound, Mic, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import type { AiChange } from '@/ai/answer';
+import type { AiChange, NamedSpot } from '@/ai/answer';
 import { COMPANIES, type Company } from '@/ai/companies';
 import { agree, aiSetup, checkAiKey, copiedKey, hasAgreed, listen, saveAiKey, type AiSetup } from '@/app/ai';
 import { interceptBack } from '@/app/back-button';
@@ -388,26 +388,44 @@ function AskForm({ core, mode }: { core: EditCore; mode: Extract<EditMode<unknow
 
 // 말하지 않은 곳이 바뀌는 것을 막는 마지막 자리. 바뀔 곳을 빠짐없이 보여 준다
 function Review({ core, mode }: { core: EditCore; mode: Extract<EditMode<unknown>, { kind: 'review' }> }) {
-  const { changes, leftOut, request } = mode;
+  const { changes, leftOut, sameName, request } = mode;
   const [withLeftOut, setWithLeftOut] = useState(false);
   const count = changes.length + (withLeftOut ? leftOut.length : 0);
+  const missing = leftOut.length + sameName.length;
+  const missingRef = useRef<HTMLDivElement>(null);
   return (
     <>
       <DialogTitle className={title}>
         <strong className="tabular-nums">{count}</strong>곳을 이렇게 바꿀까요?
       </DialogTitle>
       <DialogDescription className="text-lg text-neutral-600">“{request}”</DialogDescription>
+      {/* 바뀔 곳이 셋만 넘어도 아래 알림이 화면 밖에 있다. 못 보고 바꾸지 않게 목록 밖에 둔다 */}
+      {missing > 0 && (
+        <Button type="button" variant="outline" onClick={() => missingRef.current?.scrollIntoView({ block: 'start' })} className="h-12 shrink-0 border-amber-300 bg-amber-50 text-lg">
+          빠졌을 수 있는 칸 {missing}곳 보기
+        </Button>
+      )}
       <div className="min-h-32 space-y-4 overflow-y-auto overscroll-contain">
         <ChangeList label="바뀔 곳" changes={changes} />
-        {leftOut.length > 0 && (
-          <div className="space-y-3 rounded-xl bg-amber-50 p-4">
-            <label className="flex items-start gap-3 text-lg">
-              <input type="checkbox" checked={withLeftOut} onChange={(e) => setWithLeftOut(e.target.checked)} className="mt-1 size-6 shrink-0" />
-              이름과 값이 같은 칸이 {leftOut.length}곳 더 있어요. 함께 바꾸기
-            </label>
-            <ChangeList label="더 있는 칸" changes={leftOut} />
-          </div>
-        )}
+        <div ref={missingRef} className="space-y-4 empty:hidden">
+          {leftOut.length > 0 && (
+            <div className="space-y-3 rounded-xl bg-amber-50 p-4">
+              <label className="flex items-start gap-3 text-lg">
+                <input type="checkbox" checked={withLeftOut} onChange={(e) => setWithLeftOut(e.target.checked)} className="mt-1 size-6 shrink-0" />
+                이름과 값이 같은 칸이 {leftOut.length}곳 더 있어요. 함께 바꾸기
+              </label>
+              <ChangeList label="더 있는 칸" changes={leftOut} />
+            </div>
+          )}
+          {sameName.length > 0 && (
+            <div className="space-y-3 rounded-xl bg-neutral-100 p-4">
+              <p className="text-lg break-keep">
+                이름은 같은데 값이 다른 칸이 {sameName.length}곳 더 있어요. 이 칸은 바꾸지 않아요. 빠졌으면 다시 말해 주세요.
+              </p>
+              <SpotList label="이름만 같은 칸" spots={sameName} />
+            </div>
+          )}
+        </div>
       </div>
       <div className="grid shrink-0 grid-cols-2 gap-3">
         <Button type="button" variant="outline" onClick={core.backToAsk} className="h-14 text-xl">다시 말하기</Button>
@@ -435,6 +453,25 @@ function ChangeList({ label, changes }: { label: string; changes: AiChange<unkno
             <span className="mr-2 text-base font-normal">바꾼 뒤</span>{c.shown.after || '(지움)'}
           </p>
           {c.warning && <p className="text-lg text-red-700">{c.warning}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// 바꾸지 않는 칸. 어느 칸이고 지금 값이 무엇인지만 보여 준다
+function SpotList({ label, spots }: { label: string; spots: NamedSpot[] }) {
+  return (
+    <ul aria-label={label} className="divide-y rounded-xl border bg-white text-lg">
+      {spots.map((s) => (
+        <li key={s.id} className="space-y-1 px-4 py-3">
+          <p className="flex flex-wrap items-baseline gap-x-3">
+            <strong className="font-semibold">{s.label}</strong>
+            <span className="text-neutral-600">{s.place}</span>
+          </p>
+          <p className="break-words whitespace-pre-wrap text-neutral-600">
+            <span className="mr-2">지금</span>{s.shown || '(비어 있음)'}
+          </p>
         </li>
       ))}
     </ul>

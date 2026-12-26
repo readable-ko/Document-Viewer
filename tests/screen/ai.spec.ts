@@ -310,6 +310,74 @@ test('바뀔 곳이 많아도 버튼이 보이고, 목록은 안에서 스크롤
   await expect(cell(page, '을지', 'C14')).toHaveText('246000');
 });
 
+test('이름만 같고 값이 다른 칸을 빠뜨리면 알리기만 하고 바꾸지 않는다', async ({ page }) => {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('내역서').addRows([['케이블', 300, 1200], ['케이블', 200, 1800], ['케이블', 100, 2600], ['볼트', 40, 700]]);
+  const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+  const some = answer({ C1: '1080', C2: '1620' });
+  await fakeAi(page, [some, answer({ C1: '1080', C2: '1620', C3: '2340' }), some]);
+  await openAsk(page, 'tmp-내역서.xlsx', bytes);
+  await ask(page, '케이블 단가를 전부 십 프로 내려 줘');
+  await expect(changes(page, '이름만 같은 칸')).toHaveCount(1);
+  await expect(changes(page, '이름만 같은 칸')).toContainText('케이블');
+  await expect(changes(page, '이름만 같은 칸')).toContainText('C3 칸');
+  await expect(changes(page, '이름만 같은 칸')).toContainText('2600');
+  // 새 값을 모르므로 함께 바꾸기를 묻지 않는다
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '2곳을 이렇게 바꿀까요?' })).toBeVisible();
+
+  // 다시 말해서 빠짐없이 바꾼 답에는 알리지 않는다
+  await button(page, '다시 말하기').click();
+  await button(page, '보내기').click();
+  await expect(changes(page)).toHaveCount(3);
+  await expect(page.getByRole('list', { name: '이름만 같은 칸' })).toHaveCount(0);
+
+  // 알림을 보고도 그대로 바꾸면 보여 준 두 곳만 바뀐다
+  await button(page, '다시 말하기').click();
+  await button(page, '보내기').click();
+  await expect(changes(page, '이름만 같은 칸')).toHaveCount(1);
+  await button(page, '2곳 바꾸기').click();
+  await expect(cell(page, '내역서', 'C1')).toHaveText('1080');
+  await expect(cell(page, '내역서', 'C2')).toHaveText('1620');
+  await expect(cell(page, '내역서', 'C3')).toHaveText('2600');
+});
+
+test('이름만 같은 칸이 많아도 작은 화면에서 버튼이 보이고, 목록은 안에서 스크롤된다', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('내역서').addRows(Array.from({ length: 14 }, (_, i) => ['케이블', 10, 1000 + i]));
+  const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+  await fakeAi(page, [answer({ C1: '900', C2: '901' })]);
+  await openAsk(page, 'tmp-내역서.xlsx', bytes);
+  await ask(page, '케이블 단가를 전부 십 프로 내려 줘');
+  await expect(changes(page, '이름만 같은 칸')).toHaveCount(12);
+  await changes(page, '이름만 같은 칸').last().scrollIntoViewIfNeeded();
+  await expect(changes(page, '이름만 같은 칸').last()).toBeInViewport({ ratio: 1 });
+  await expect(button(page, '다시 말하기')).toBeInViewport({ ratio: 1 });
+  await expect(button(page, '2곳 바꾸기')).toBeInViewport({ ratio: 1 });
+});
+
+test('바뀔 곳이 많아 알림이 아래에 숨어도, 빠졌을 수 있는 칸이 있다고 늘 보이고 누르면 내려간다', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const wb = new ExcelJS.Workbook();
+  // C1~C5 를 바꾼다. C6 은 값까지 같고, C7 은 이름만 같다
+  wb.addWorksheet('내역서').addRows([1200, 1300, 1400, 1500, 1600, 1200, 2600].map((price) => ['케이블', 10, price]));
+  const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+  const most = { C1: '1080', C2: '1170', C3: '1260', C4: '1350', C5: '1440' };
+  await fakeAi(page, [answer(most), answer({ ...most, C6: '1080', C7: '2340' })]);
+  await openAsk(page, 'tmp-내역서.xlsx', bytes);
+  await ask(page, '케이블 단가를 전부 십 프로 내려 줘');
+  await expect(changes(page, '더 있는 칸')).not.toBeInViewport();
+  await expect(button(page, '빠졌을 수 있는 칸 2곳 보기')).toBeInViewport({ ratio: 1 });
+  await button(page, '빠졌을 수 있는 칸 2곳 보기').click();
+  await expect(changes(page, '더 있는 칸')).toBeInViewport();
+
+  await button(page, '다시 말하기').click();
+  await button(page, '보내기').click();
+  await expect(changes(page)).toHaveCount(7);
+  await expect(page.getByRole('button', { name: '빠졌을 수 있는 칸' })).toHaveCount(0);
+});
+
 test('AI 가 되물으면 보여 주고, 말로 덧붙여 다시 보낸다', async ({ page }) => {
   const phone = await fakeAi(page, [answer({}, '수량인가요, 단가인가요?'), answer({ '1!B2': '7' })], { heard: '수량이야' });
   await openAsk(page);

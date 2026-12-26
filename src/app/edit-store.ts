@@ -1,5 +1,5 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
-import { checkAnswer, writePrompt, type AiChange } from '../ai/answer.ts';
+import { checkAnswer, writePrompt, type AiChange, type NamedSpot } from '../ai/answer.ts';
 import type { Outline } from '../ai/outline.ts';
 import { AiKeyError, askAi, localToday } from './ai';
 import { sendName } from './copy-name';
@@ -31,7 +31,7 @@ export type EditMode<Target, Edit = unknown> =
   | { kind: 'target'; target: Target } // 고른 곳 하나를 고치는 창
   | ({ kind: 'ask' } & AskDraft)
   | { kind: 'asking'; request: string }
-  | { kind: 'review'; request: string; changes: AiChange<Edit>[]; leftOut: AiChange<Edit>[] }
+  | { kind: 'review'; request: string; changes: AiChange<Edit>[]; leftOut: AiChange<Edit>[]; sameName: NamedSpot[] }
   | { kind: 'working'; message: string } // 계산이나 저장 중. 다른 버튼은 막는다
   | { kind: 'leave'; back: 'off' | 'pick' }; // 나가기 확인 창. back 은 "계속 고치기"로 돌아갈 모드
 

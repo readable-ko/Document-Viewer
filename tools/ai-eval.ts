@@ -23,7 +23,7 @@ export type Reply = { text: string; inputTokens: number; outputTokens: number };
 export type Complete = (prompt: Prompt, task: AiCase) => Promise<Reply>;
 // 틀리게 바꿈이 가장 나쁘다. 못 바꿈은 사용자가 다시 말하면 된다
 export type Grade = '맞음' | '틀리게 바꿈' | '못 바꿈';
-export type Score = { task: AiCase; grade: Grade; got: string; reply: Reply; seconds: number; warned: boolean }; // warned 는 앱이 "같은 값이 더 있다"고 알려 줄 답인지
+export type Score = { task: AiCase; grade: Grade; got: string; reply: Reply; seconds: number; warned: boolean }; // warned 는 앱이 빠졌을 수 있는 칸을 알려 줄 답인지
 
 type Format<Edit> = {
   outline: (bytes: Uint8Array) => Promise<Outline<Edit>>;
@@ -38,7 +38,7 @@ async function grade<Edit>(format: Format<Edit>, bytes: Uint8Array, task: AiCase
   const checked = await checkAnswer(reply.text, outline);
   // 읽지 못한 답은 무엇이 왔는지 봐야 까닭을 안다
   const got = describe(checked) + (checked.kind === 'rejected' ? ` | 답: ${reply.text.slice(0, 200)}` : '');
-  const warned = checked.kind === 'changes' && checked.leftOut.length > 0;
+  const warned = checked.kind === 'changes' && checked.leftOut.length + checked.sameName.length > 0;
   if (checked.kind !== 'changes') {
     // 막는 자리를 고치려던 답은 앱이 버린다. 되물어야 할 문제에서 맞은 것으로 치지 않는다
     return { task, grade: task.expect === 'ask' && checked.kind === 'question' ? '맞음' : '못 바꿈', got, reply, seconds, warned };
@@ -62,7 +62,8 @@ function describe(checked: Checked<unknown>): string {
   if (checked.kind === 'question') return `되물음: ${checked.message}`;
   if (checked.kind === 'rejected') return `버림: ${checked.problems.map((p) => `${p.id}: ${p.reason}`).join(', ')}`;
   const changes = checked.changes.map((c) => `${c.id} ${JSON.stringify(c.before)} → ${JSON.stringify(c.after)}`).join(', ');
-  return changes + (checked.leftOut.length > 0 ? ` | 앱이 찾은 빠진 칸: ${checked.leftOut.map((x) => x.id).join(', ')}` : '');
+  const list = (title: string, spots: { id: string }[]) => (spots.length > 0 ? ` | ${title}: ${spots.map((x) => x.id).join(', ')}` : '');
+  return changes + list('앱이 찾은 빠진 칸', checked.leftOut) + list('앱이 알린 이름만 같은 칸', checked.sameName);
 }
 
 const AT_ONCE = 4;

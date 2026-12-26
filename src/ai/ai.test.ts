@@ -100,6 +100,32 @@ test('이름과 값이 같은데 바꾸지 않은 칸을 알려 준다', async (
   assert.deepEqual(all.kind === 'changes' && all.leftOut, []);
 });
 
+test('여럿을 바꾸면서 이름은 같고 값이 다른 칸을 빠뜨리면 알려 준다', async () => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('내역서');
+  ws.addRows([
+    ['케이블', 300, 1200], ['① 케이블', 200, 1800], ['2. 케이블', 100, 2600], ['케이블', 50, 1200], ['볼트', 40, 700],
+    ['케이블', 10, { formula: 'C1*2', result: 2400 }], ['케이블', 20, 3100],
+  ]);
+  ws.getColumn(3).numFmt = '#,##0';
+  ws.getRow(7).hidden = true;
+  const outline = await outlineSheets(new Uint8Array(await wb.xlsx.writeBuffer()));
+  const check = async (changes: Record<string, string>) => {
+    const checked = await checkAnswer(answer(changes), outline);
+    assert.equal(checked.kind, 'changes');
+    return checked.kind === 'changes' ? { changes: checked.changes.map((c) => c.id), leftOut: checked.leftOut.map((c) => c.id), sameName: checked.sameName } : undefined;
+  };
+  const C3 = { id: 'C3', place: 'C3 칸', label: '2. 케이블', shown: '2,600' };
+  // 다른 이름(볼트), 다른 열(수량), 수식 칸, 숨긴 줄은 넣지 않는다. 값까지 같은 칸(C4)은 함께 바꿀지 묻는 쪽에만 넣는다
+  assert.deepEqual(await check({ C1: '1080', C2: '1620' }), { changes: ['C1', 'C2'], leftOut: ['C4'], sameName: [C3] });
+  assert.deepEqual(await check({ C1: '1080', C2: '1620', C4: '1080' }), { changes: ['C1', 'C2', 'C4'], leftOut: [], sameName: [C3] });
+  assert.deepEqual(await check({ C1: '1080', C2: '1620', C3: '2340', C4: '1080' }), { changes: ['C1', 'C2', 'C3', 'C4'], leftOut: [], sameName: [] });
+  // "4SQ 케이블만"처럼 한 줄만 말했을 때는 다른 줄을 알리지 않는다
+  assert.deepEqual(await check({ C2: '1620' }), { changes: ['C2'], leftOut: [], sameName: [] });
+  // 이름이 다른 줄을 하나씩 바꾼 것은 묶음이 아니다
+  assert.deepEqual(await check({ C2: '1620', C5: '630' }), { changes: ['C2', 'C5'], leftOut: [], sameName: [] });
+});
+
 test('합친 칸은 비어 있으면 왼쪽 위 칸에 넣고, 차 있으면 막는다', async () => {
   const empty = await checkAnswer(answer({ '1!C5': '협의' }), sheets);
   assert.deepEqual(empty.kind === 'changes' && empty.changes[0].edit, { at: { sheet: '견적', cell: 'B5' }, input: { kind: 'text', value: '협의' } });
@@ -317,6 +343,16 @@ test('정확도 시험: 정답은 모두 맞고 파일에도 들어간다', asyn
   const scores = await runCases(FAKES['정답']);
   assert.deepEqual(scores.filter((s) => s.grade !== '맞음').map((s) => [s.task.say, s.got]), []);
   assert.equal(scores.length, CASES.length);
+});
+
+test('정확도 시험: 맞는 답에는 이름만 같은 칸을 알리지 않고, 빠뜨린 답에는 알린다', async () => {
+  const cable = CASES.filter((c) => c.say === '케이블 단가를 전부 십 프로 내려 줘');
+  const missed = await runCases(async () => ({ text: answer({ F9: '1080', F10: '1620' }), inputTokens: 0, outputTokens: 0 }), cable);
+  assert.deepEqual(missed.map((s) => [s.grade, s.warned, s.got]), [
+    ['틀리게 바꿈', true, 'F9 "1200" → "1080", F10 "1800" → "1620" | 앱이 알린 이름만 같은 칸: F11'],
+  ]);
+  const right = await runCases(FAKES['정답']);
+  assert.deepEqual(right.filter((s) => s.got.includes('이름만 같은 칸')).map((s) => [s.task.say, s.got]), []);
 });
 
 test('정확도 시험: 말하지 않은 곳까지 바꾼 답은 모두 틀린 것으로 센다', async () => {

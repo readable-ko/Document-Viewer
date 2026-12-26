@@ -144,6 +144,14 @@ export async function outlineSheets(bytes: Uint8Array): Promise<Outline<CellEdit
       return done.has(x.id) || !like ? [] : [{ id: x.id, like }];
     });
   };
+  const sameName = (changed: string[]) => {
+    const done = new Set(changed);
+    const edited = items.filter((x) => done.has(x.id));
+    return items.filter((x) => {
+      const group = edited.filter((y) => y.column === x.column && y.label === x.label);
+      return !done.has(x.id) && group.length > 1 && group.every((y) => y.before !== x.before);
+    }).map((x) => x.id);
+  };
   const layout = [single ? ONE_SHEET : MANY_SHEETS, CELLS, ...(pages.some((page) => page.formulas.size > 0) ? [FORMULAS] : [])].join('\n');
-  return { layout, text: withinLimit(lines.join('\n')), find, similar };
+  return { layout, text: withinLimit(lines.join('\n')), find, similar, sameName };
 }

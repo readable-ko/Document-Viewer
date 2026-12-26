@@ -9,6 +9,9 @@ export type Outline<Edit> = {
   find: (id: string) => Promise<Spot<Edit>>;
   // 바꾼 자리(like)와 이름도 값도 같은데 바꾸지 않은 자리. 견적서의 "제관공"처럼 되풀이되는 줄을 AI 가 하나씩 빠뜨린다
   similar: (changed: string[]) => Similar[];
+  // 이름이 같은 자리를 여럿 바꾸면서 남겨 둔, 값이 다른 자리. "케이블 단가를 전부"라고 했는데 규격이 다른 한 줄을 빠뜨린 것일 수 있다
+  // 하나만 바꿨을 때는 "4SQ 케이블만"처럼 그 줄만 말한 것이라 찾지 않는다
+  sameName: (changed: string[]) => string[];
 };
 export type Similar = { id: string; like: string };
 

@@ -50,10 +50,13 @@ export type AiChange<Edit> = {
   warning?: string;
   edit: Edit;
 };
+// 알리기만 하고 바꾸지 않는 자리. 새 값을 앱이 정할 수 없다. shown 은 문서에 보이는 지금 값이다
+export type NamedSpot = { id: string; place: string; label: string; shown: string };
 export type Problem = { id: string; reason: string };
 export type Checked<Edit> =
   // 사용자에게 보여 주고 확인받을 것. changes 는 하나 이상이다. leftOut 은 AI 가 빠뜨렸을 수 있는 자리로, 함께 바꿀지 묻는다
-  | { kind: 'changes'; changes: AiChange<Edit>[]; leftOut: AiChange<Edit>[] }
+  // sameName 은 이름은 같은데 값이 달라서, 빠졌는지 사용자가 봐야 하는 자리다
+  | { kind: 'changes'; changes: AiChange<Edit>[]; leftOut: AiChange<Edit>[]; sameName: NamedSpot[] }
   | { kind: 'question'; message: string }
   | { kind: 'rejected'; problems: Problem[] }; // 답을 믿을 수 없다. 하나라도 틀리면 모두 버린다
 
@@ -76,7 +79,7 @@ function parseAnswer(raw: string): { changes: { id: string; text: string }[]; qu
 }
 
 // 일부만 맞는 답을 적용하면 사용자가 빠진 것을 모른다. 그래서 전부 맞을 때만 changes 를 준다
-export async function checkAnswer<Edit>(raw: string, outline: Pick<Outline<Edit>, 'find' | 'similar'>): Promise<Checked<Edit>> {
+export async function checkAnswer<Edit>(raw: string, outline: Pick<Outline<Edit>, 'find' | 'similar' | 'sameName'>): Promise<Checked<Edit>> {
   const answer = parseAnswer(raw);
   if (!answer) return { kind: 'rejected', problems: [{ id: '', reason: 'AI의 답을 읽지 못했어요' }] };
   if (answer.question) return { kind: 'question', message: answer.question };
@@ -108,11 +111,18 @@ export async function checkAnswer<Edit>(raw: string, outline: Pick<Outline<Edit>
   const real = [...changes.values()].filter((c) => c.before !== c.after);
   if (real.length > 0) {
     const leftOut: AiChange<Edit>[] = [];
-    for (const { id, like } of outline.similar(real.map((c) => c.id))) {
+    const ids = real.map((c) => c.id);
+    for (const { id, like } of outline.similar(ids)) {
       const change = await read(id, texts.get(like) ?? '');
       if (!('reason' in change)) leftOut.push(change);
     }
-    return { kind: 'changes', changes: real, leftOut };
+    const listed = new Set([...real, ...leftOut].map((c) => c.id));
+    const sameName: NamedSpot[] = [];
+    for (const id of outline.sameName(ids)) {
+      const spot = await outline.find(id);
+      if (spot.editable && !listed.has(spot.id)) sameName.push({ id: spot.id, place: spot.place, label: spot.label, shown: spot.shown });
+    }
+    return { kind: 'changes', changes: real, leftOut, sameName };
   }
   return { kind: 'question', message: '바꿀 곳을 찾지 못했어요. 어디를 바꿀지 다시 말해 주세요' };
 }
