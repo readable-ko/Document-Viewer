@@ -163,7 +163,7 @@ AI에게 말로 고치기
 | 개인정보처리방침 | `https://github.com/readable-ko/Document-Viewer/blob/main/PRIVACY.md` |
 | 광고 | 아니요. 광고가 없다 |
 | 광고 ID | 아니요. 1.10.1 파일에 광고 ID 권한(`AD_ID`)과 광고 라이브러리가 없다. 앱 설정 목록에는 없고 검토에 보낼 때 묻는다 |
-| 로그인 세부정보 | "앱에 제한된 부분이 있나요?"에 예. 아래 안내문과 검토용 OpenAI 키를 넣는다 |
+| 로그인 세부정보 | "앱에 제한된 부분이 있나요?"에 예. 아래 안내문과 검토용 키를 넣는다 |
 | 타겟층 | 만 18세 이상만 고른다. 미성년자 접근 제한은 켜지 않는다 |
 | 콘텐츠 등급 | 게임과 소셜이 아닌 "기타 앱" 유형. 폭력, 성, 도박, 사용자끼리의 대화, 위치 공유, 앱 안의 결제는 모두 아니요 |
 | 데이터 보안 | 아래 표 |
@@ -176,18 +176,18 @@ AI에게 말로 고치기
 
 ### 로그인 세부정보
 
-앱에 로그인은 없지만 AI 고치기는 API 키가 있어야 쓸 수 있다. 검토용으로는 정확도가 가장 높았던 OpenAI 키를 넣는다. 아래 순서는 1.9의 화면이다. [도움말](https://support.google.com/googleplay/android-developer/answer/15748846)은 검토자가 모든 기능을 볼 수 있게 하고, 안내를 영어로 쓰고, 언제나 쓸 수 있는 값을 넣으라고 한다. 기한이 지난 키를 넣으면 거절될 수 있다. 검토용 키를 따로 만들고, OpenAI의 자동 충전은 꺼서 쓸 수 있는 돈을 묶어 둔다. 키는 Play Console에만 넣고 이 저장소에는 적지 않는다.
+앱에 로그인은 없지만 AI 고치기는 API 키가 있어야 쓸 수 있다. 검토용으로 기한 없는 Claude 키를 넣었다(2026-12-29). 앱이 키의 앞 글자로 회사를 알아보므로 OpenAI 키를 넣어도 된다. 아래 순서는 1.9의 화면이다. [도움말](https://support.google.com/googleplay/android-developer/answer/15748846)은 검토자가 모든 기능을 볼 수 있게 하고, 안내를 영어로 쓰고, 언제나 쓸 수 있는 값을 넣으라고 한다. 기한이 지난 키를 넣으면 거절될 수 있다. 검토용 키를 따로 만들고, 자동 충전은 꺼서 쓸 수 있는 돈을 묶어 둔다. 키는 Play Console에만 넣고 이 저장소에는 적지 않는다.
 
 "세부정보 추가"를 누르면 나오는 칸은 이렇게 채운다(2026-12-29 화면).
 
 | 칸 | 넣을 것 |
 | --- | --- |
-| 이름 | `OpenAI API key for AI editing` |
+| 이름 | `Claude API key for AI editing` |
 | 사용자 이름, 비밀번호 | 비워 둔다. 로그인이 없고, 비밀번호 칸은 100자까지라 그보다 긴 키는 들어가지 않는다 |
 | 앱 액세스에 필요한 기타 정보 | 아래 글을 넣고 `Key:` 뒤에 검토용 키를 붙인다 |
 
 ```text
-No sign-in. Only AI editing needs an OpenAI API key.
+No sign-in. Only AI editing needs a Claude API key.
 1. Download https://github.com/readable-ko/Document-Viewer/raw/main/src/engines/testdata/docx-form.docx
 2. Tap "파일 열기", pick it
 3. Tap "고치기", "AI에게 말로 고치기"
